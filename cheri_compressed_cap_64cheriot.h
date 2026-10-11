@@ -262,6 +262,17 @@ static inline bool _cc_N(set_permissions)(_cc_cap_t* cap, _cc_addr_t permissions
     return _cc_N(get_all_permissions)(cap) == permissions;
 }
 
+static inline bool _cc_N(has_valid_permissions_encoding)(const _cc_cap_t* cap) {
+    (void)cap;
+    return true;
+}
+
+static inline _cc_addr_t _cc_N(legalize_permissions)(const _cc_cap_t* cap, _cc_addr_t permissions) {
+    _cc_cap_t tmp = *cap;
+    _cc_N(set_permissions)(&tmp, permissions & CC64CHERIOT_PERMS_MASK);
+    return _cc_N(get_all_permissions)(&tmp);
+}
+
 static inline _cc_cap_t _cc_N(make_root_cap_mem)(_cc_addr_t base, _cc_addr_t cursor, _cc_length_t top) {
     return _cc_N(make_max_perms_cap)(base, cursor, top);
 }
