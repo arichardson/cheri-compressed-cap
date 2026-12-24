@@ -119,7 +119,7 @@
     _CC_N(name) = (_CC_N(SPECIAL_OTYPE_VAL)(val)), _CC_N(name##_SIGNED) = (_CC_N(SPECIAL_OTYPE_VAL_SIGNED)(val))
 
 #ifdef __cplusplus
-template <size_t a, size_t b> static constexpr bool check_same() {
+template <uint64_t a, uint64_t b> static constexpr bool check_same() {
     static_assert(a == b, "");
     return true;
 }
