@@ -91,7 +91,7 @@ template <class Handler, typename test_input> static bool test_one_entry(const t
     // Now try recompressing and compare pesbt (for valid capabilities)
     typename Handler::length_t top_full = result.top();
     // Also don't attempt to recompress massively out-of-bounds caps since that might not work:
-    if (top_full >= result.cr_base && top_full <= _CC_N(MAX_TOP) && result.address() <= result.length()) {
+    if (top_full >= result.cr_base && top_full <= Handler::MAX_TOP && result.address() <= result.length()) {
         typename Handler::addr_t recompressed_pesbt = Handler::compress_raw(result);
         // TODO: Implement sail_compress_raw/sail_decode_raw for Morello
 #ifndef TEST_CC_IS_MORELLO
