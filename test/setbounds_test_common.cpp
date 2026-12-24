@@ -31,9 +31,9 @@ static inline void check_csetbounds_invariants(const typename Handler::cap_t& in
                                                typename Handler::length_t requested_len) {
     CAPTURE(initial_cap, with_bounds, was_exact);
     // Strip the high bits and sign extend to compute the requested base.
-    typename Handler::addr_t requested_base = _cc_N(cap_bounds_uses_value)(&initial_cap)
-                                                  ? _cc_N(cap_bounds_address)(initial_cap.address())
-                                                  : initial_cap.address();
+    typename Handler::addr_t requested_base =
+        Handler::cap_bounds_uses_value(initial_cap) ? Handler::cap_bounds_address(initial_cap.address())
+                                                    : initial_cap.address();
     typename Handler::length_t requested_top = requested_base + requested_len;
     // Address should be the same!
     REQUIRE(with_bounds.address() == initial_cap.address());
@@ -41,16 +41,16 @@ static inline void check_csetbounds_invariants(const typename Handler::cap_t& in
 #ifdef TEST_CC_IS_MORELLO
         // For Morello the API could still report that the result was exact even if the bounds changed due to the high
         // bits changing. Relax this check to only look at the lower 56 bits
-        REQUIRE(_cc_N(cap_bounds_address)(with_bounds.base()) == _cc_N(cap_bounds_address)(requested_base));
-        REQUIRE(_cc_N(cap_bounds_address)(with_bounds.top()) == _cc_N(cap_bounds_address)(requested_top));
+        REQUIRE(Handler::cap_bounds_address(with_bounds.base()) == Handler::cap_bounds_address(requested_base));
+        REQUIRE(Handler::cap_bounds_address(with_bounds.top()) == Handler::cap_bounds_address(requested_top));
 #else
         REQUIRE(with_bounds.base() == requested_base);
         REQUIRE(with_bounds.top() == requested_top);
 #endif
     } else {
         // base must not be greater than what we asked for
-        REQUIRE(_cc_N(cap_bounds_address)(with_bounds.base()) <= _cc_N(cap_bounds_address)(requested_base));
-        if (requested_top > _CC_N(MAX_LENGTH)) {
+        REQUIRE(Handler::cap_bounds_address(with_bounds.base()) <= Handler::cap_bounds_address(requested_base));
+        if (requested_top > Handler::MAX_LENGTH) {
             REQUIRE(!with_bounds.cr_tag);
         } else {
             REQUIRE(with_bounds.top() >= requested_top); // top must not be less than what we asked for
@@ -89,9 +89,9 @@ static typename Handler::cap_t do_csetbounds(const typename Handler::cap_t& init
     if (with_bounds.cr_tag) {
         auto new_cap = Handler::make_max_perms_cap(with_bounds.base(), with_bounds.address(), with_bounds.top());
         // Update permissions, type, etc. by masking everything except the bounds bits.
-        auto ebt = new_cap.cr_pesbt & _CC_N(FIELD_EBT_MASK64);
+        auto ebt = new_cap.cr_pesbt & Handler::EBT_MASK;
         new_cap.cr_pesbt = with_bounds.cr_pesbt;
-        _cc_N(update_ebt)(&new_cap, ebt);
+        Handler::update_ebt(&new_cap, ebt);
         CHECK(new_cap == with_bounds);
         CHECK(new_cap.cr_pesbt == with_bounds.cr_pesbt);
         CHECK(new_cap.cr_pesbt == Handler::compress_raw(with_bounds));
@@ -124,7 +124,7 @@ static inline _cc_length_t round_up_with_cram_mask(_cc_length_t value, _cc_lengt
 static inline void check_cram_matches_setbounds(_cc_length_t req_top, const _cc_cap_t& cap_to_bound,
                                                 const _cc_cap_t& setbounds_result) {
     // Check that rounding with cram is equivalent to setbounds rounding:
-    _cc_addr_t cram_value = _cc_N(get_alignment_mask)((_cc_addr_t)(req_top - cap_to_bound.address()));
+    _cc_addr_t cram_value = TestAPICC::representable_mask((_cc_addr_t)(req_top - cap_to_bound.address()));
     CAPTURE(cram_value);
     CAPTURE(cap_to_bound);
     CAPTURE(setbounds_result);
@@ -214,14 +214,14 @@ TEST_CASE("Setbounds API misuse", "[regression]") {
     // Calling setbounds with a value > length should detag
     // NB: Calling checked_setbounds directly with such a value will raise an exception in debug mode.
     auto with_bounds_greater_top = cap;
-    bool exact = _cc_N(setbounds)(&with_bounds_greater_top, 8);
+    bool exact = TestAPICC::setbounds(&with_bounds_greater_top, 8);
     CHECK(exact);
     CHECK(!with_bounds_greater_top.cr_tag);
     CHECK(with_bounds_greater_top.address() == cap.address());
     CHECK(with_bounds_greater_top.base() == cap.base());
     CHECK(with_bounds_greater_top.top() == cap.top() + 8);
 #ifndef NDEBUG
-    CHECK_THROWS_MATCHES(_cc_N(checked_setbounds)(&cap, 8), std::invalid_argument,
+    CHECK_THROWS_MATCHES(TestAPICC::checked_setbounds(&cap, 8), std::invalid_argument,
                          Message("cannot increase top on tagged capabilities"));
 #endif
 }
@@ -238,12 +238,12 @@ TEST_CASE("Setbounds API misuse (creating larger cap)", "[regression]") {
     CHECK(cap.top() == 0x00000000401be000);
     // Capabilities that end up being larger than the input should be detagged by the caller.
 #ifndef NDEBUG
-    CHECK_THROWS_MATCHES(_cc_N(checked_setbounds)(&cap, req_len), std::invalid_argument,
+    CHECK_THROWS_MATCHES(TestAPICC::checked_setbounds(&cap, req_len), std::invalid_argument,
                          Message("cannot increase top on tagged capabilities"));
 #endif
     TestAPICC::cap_t cap2 = cap;
     CHECK(cap2.cr_tag);
-    bool was_exact = _cc_N(setbounds)(&cap2, req_len);
+    bool was_exact = TestAPICC::setbounds(&cap2, req_len);
     CHECK(was_exact);
     CHECK(!cap2.cr_tag);
     CHECK(cap2.base() == 0x00000000401bdfe0);
@@ -252,18 +252,18 @@ TEST_CASE("Setbounds API misuse (creating larger cap)", "[regression]") {
 
 TEST_CASE("Setbounds detag sealed inputs", "[regression]") {
     // Calling setbounds on a sealed input did not de-tag the result, triggering an assertion
-    TestAPICC::cap_t cap = TestAPICC::make_max_perms_cap(/*base=*/0, /*cursor=*/16, /*top=*/_CC_MAX_TOP);
-    _cc_N(update_otype(&cap, _CC_N(OTYPE_SENTRY)));
+    TestAPICC::cap_t cap = TestAPICC::make_max_perms_cap(/*base=*/0, /*cursor=*/16, /*top=*/TestAPICC::MAX_TOP);
+    TestAPICC::update_otype(&cap, TestAPICC::OTYPE_SENTRY);
     CHECK(cap.is_sealed());
     uint64_t req_len = 0x20;
 #ifndef NDEBUG
     // Sealed, tagged input capabilities should be rejected.
-    CHECK_THROWS_MATCHES(_cc_N(checked_setbounds)(&cap, req_len), std::invalid_argument,
+    CHECK_THROWS_MATCHES(TestAPICC::checked_setbounds(&cap, req_len), std::invalid_argument,
                          Message("cannot be used on tagged sealed capabilities"));
 #endif
     TestAPICC::cap_t cap2 = cap;
     CHECK(cap2.cr_tag);
-    bool was_exact = _cc_N(setbounds)(&cap2, req_len);
+    bool was_exact = TestAPICC::setbounds(&cap2, req_len);
     CHECK(was_exact);
     CHECK(!cap2.cr_tag);
     CHECK(cap2.base() == 16);
@@ -272,11 +272,12 @@ TEST_CASE("Setbounds detag sealed inputs", "[regression]") {
 
 TEST_CASE("Setbounds length overflow", "[fuzz]") {
     // Calling setbounds with cursor+length overflowing previously resulted in an assertion
-    TestAPICC::cap_t cap = TestAPICC::make_max_perms_cap(/*base=*/0, /*cursor=*/_CC_MAX_ADDR, /*top=*/_CC_MAX_TOP);
-    TestAPICC::addr_t req_len = _CC_MAX_ADDR;
+    TestAPICC::cap_t cap =
+        TestAPICC::make_max_perms_cap(/*base=*/0, /*cursor=*/TestAPICC::MAX_ADDR, /*top=*/TestAPICC::MAX_TOP);
+    TestAPICC::addr_t req_len = TestAPICC::MAX_ADDR;
 #ifndef NDEBUG
     // Overflowing cursor+base should be rejected.
-    CHECK_THROWS_MATCHES(_cc_N(checked_setbounds)(&cap, req_len), std::invalid_argument,
+    CHECK_THROWS_MATCHES(TestAPICC::checked_setbounds(&cap, req_len), std::invalid_argument,
                          Message("cannot increase top on tagged capabilities"));
 #endif
     bool was_exact;
@@ -284,7 +285,7 @@ TEST_CASE("Setbounds length overflow", "[fuzz]") {
     TestAPICC::cap_t result = do_csetbounds<TestAPICC>(cap, &was_exact, req_len);
     CHECK(!was_exact);
     CHECK(!result.cr_tag);
-    CHECK(result.base() < _CC_MAX_ADDR);
+    CHECK(result.base() < TestAPICC::MAX_ADDR);
     CHECK(result.top() == 0);
 }
 
@@ -294,7 +295,7 @@ TEST_CASE("Setbounds base reduction", "[fuzz]") {
     TestAPICC::addr_t req_len = 1;
 #ifndef NDEBUG
     // Overflowing cursor+base should be rejected.
-    CHECK_THROWS_MATCHES(_cc_N(checked_setbounds)(&cap, req_len), std::invalid_argument,
+    CHECK_THROWS_MATCHES(TestAPICC::checked_setbounds(&cap, req_len), std::invalid_argument,
                          Message("cannot decrease base on tagged capabilities"));
 #endif
     // The result should be detagged since we are setting bounds to start at less than base top.
@@ -310,19 +311,19 @@ TEST_CASE("Setbounds base reduction", "[fuzz]") {
 TEST_CASE("Setbounds top greater max", "[fuzz]") {
     // Calling setbounds with a non-derivable capability that happened to have a valid tag should not trigger asserts
     // even though such a capability should never be encountered during normal operation.
-    TestAPICC::cap_t cap = TestAPICC::make_null_derived_cap(_CC_MAX_ADDR);
+    TestAPICC::cap_t cap = TestAPICC::make_null_derived_cap(TestAPICC::MAX_ADDR);
     bool exact_input = false;
     // Increase top beyond end of addres space
-    cap._cr_top = _CC_MAX_TOP | (_CC_MAX_TOP >> 1);
-    _cc_N(update_ebt)(&cap, _cc_N(compute_ebt)(cap.cr_base, cap._cr_top, nullptr, &exact_input));
+    cap._cr_top = TestAPICC::MAX_TOP | (TestAPICC::MAX_TOP >> 1);
+    TestAPICC::update_ebt(&cap, TestAPICC::compute_ebt(cap.cr_base, cap._cr_top, nullptr, &exact_input));
     REQUIRE(exact_input);
-    REQUIRE(_cc_N(is_representable_cap_exact)(&cap));
+    REQUIRE(TestAPICC::is_representable_cap_exact(cap));
     // Set the tag bit to create an underivable capability (e.g. Morello's SetTag instruction)
     cap.cr_tag = 1;
     TestAPICC::addr_t req_len = 2;
 #ifndef NDEBUG
     // Top > MAX_TOP should be rejected.
-    CHECK_THROWS_MATCHES(_cc_N(checked_setbounds)(&cap, req_len), std::invalid_argument,
+    CHECK_THROWS_MATCHES(TestAPICC::checked_setbounds(&cap, req_len), std::invalid_argument,
                          Message("new top must be smaller than max length"));
 #endif
     bool was_exact;
@@ -331,13 +332,13 @@ TEST_CASE("Setbounds top greater max", "[fuzz]") {
     // but this is not the behaviour of existing hardware.
     CHECK(result.cr_tag);
     CHECK(was_exact);
-    CHECK(result.base() == _CC_MAX_ADDR);
-    CHECK(result.address() == _CC_MAX_ADDR);
-    CHECK(result.top() == (_CC_MAX_TOP | 1)); // New top should overflow
+    CHECK(result.base() == TestAPICC::MAX_ADDR);
+    CHECK(result.address() == TestAPICC::MAX_ADDR);
+    CHECK(result.top() == (TestAPICC::MAX_TOP | 1)); // New top should overflow
 
 #ifndef NDEBUG
     // Top > MAX_TOP should be rejected.
-    CHECK_THROWS_MATCHES(_cc_N(checked_setbounds)(&cap, 0), std::invalid_argument,
+    CHECK_THROWS_MATCHES(TestAPICC::checked_setbounds(&cap, 0), std::invalid_argument,
                          Message("input capability top must be less than max top"));
 #endif
     result = do_csetbounds<TestAPICC>(cap, &was_exact, 0);

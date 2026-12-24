@@ -318,6 +318,8 @@ static inline void _cc_N(update_level)(_cc_cap_t* cap, uint8_t level) {
     _cc_maybe_unused bool ok = _cc_N(set_permissions)(cap, perms);
     _cc_debug_assert(ok && "failed to update level");
 }
+#else
+static inline void _cc_N(update_level)(_cc_cap_t* cap, uint8_t level);
 #endif
 
 // These split helpers exist for backwards compatibility with code that doesn't use the new functions
@@ -1165,6 +1167,51 @@ public:
     using addr_t = _cc_addr_t;
     using cap_t = _cc_cap_t;
     using bounds_bits = _cc_bounds_bits;
+    using rep_range = _cc_rep_range;
+
+    static constexpr unsigned CAP_SIZE = _CC_N(CAP_SIZE);
+    static constexpr unsigned CAP_BITS = _CC_N(CAP_BITS);
+    static constexpr unsigned ADDR_WIDTH = _CC_ADDR_WIDTH;
+    static constexpr unsigned LEN_WIDTH = _CC_LEN_WIDTH;
+    static constexpr unsigned MANTISSA_WIDTH = _CC_MANTISSA_WIDTH;
+    static constexpr unsigned MAX_EXPONENT = _CC_MAX_EXPONENT;
+#ifdef CC_IS_MORELLO
+    static constexpr unsigned MAX_ENCODABLE_EXPONENT = _CC_N(MAX_ENCODABLE_EXPONENT);
+#else
+    static constexpr unsigned MAX_ENCODABLE_EXPONENT = _CC_MAX_EXPONENT;
+#endif
+    static constexpr unsigned EXP_LOW_WIDTH = _CC_EXP_LOW_WIDTH;
+    static constexpr unsigned EXP_HIGH_WIDTH = _CC_EXP_HIGH_WIDTH;
+    static constexpr unsigned EXPONENT_WIDTH = _CC_EXP_LOW_WIDTH + _CC_EXP_HIGH_WIDTH + _CC_N(FIELD_LEN_MSB_SIZE);
+    static constexpr addr_t MAX_ADDR = _CC_MAX_ADDR;
+    static constexpr length_t MAX_TOP = _CC_MAX_TOP;
+    static constexpr length_t MAX_LENGTH = _CC_N(MAX_LENGTH);
+    static constexpr length_t NULL_TOP = _CC_N(NULL_TOP);
+    static constexpr length_t NULL_LENGTH = _CC_N(NULL_LENGTH);
+    static constexpr addr_t CURSOR_MASK = _CC_CURSOR_MASK;
+    static constexpr addr_t MEM_XOR_MASK = static_cast<addr_t>(_CC_N(MEM_XOR_MASK));
+    static constexpr addr_t NULL_PESBT = static_cast<addr_t>(_CC_N(NULL_PESBT));
+    static constexpr addr_t RESET_PESBT = static_cast<addr_t>(_CC_N(RESET_PESBT));
+    static constexpr addr_t EBT_MASK = static_cast<addr_t>(_CC_N(FIELD_EBT_MASK64));
+    static constexpr addr_t PERMS_ALL = static_cast<addr_t>(_CC_N(PERMS_ALL));
+    static constexpr addr_t UPERMS_ALL = static_cast<addr_t>(_CC_N(UPERMS_ALL));
+    static constexpr unsigned UPERMS_SHFT = _CC_N(UPERMS_SHFT);
+    static constexpr addr_t PERM_SW_ALL = static_cast<addr_t>(_CC_N(PERM_SW_ALL));
+    static constexpr addr_t PERMS_MASK = static_cast<addr_t>(_CC_N(PERMS_MASK));
+    static constexpr uint8_t MANDATORY_LEVEL_BITS = _CC_N(MANDATORY_LEVEL_BITS);
+    static constexpr uint8_t MAX_LEVEL_BITS = _CC_N(MAX_LEVEL_BITS);
+    static constexpr uint32_t OTYPE_UNSEALED = _CC_N(OTYPE_UNSEALED);
+    static constexpr uint32_t OTYPE_SENTRY = _CC_N(OTYPE_SENTRY);
+    static constexpr uint32_t MIN_RESERVED_OTYPE = _CC_N(MIN_RESERVED_OTYPE);
+    static constexpr uint32_t MAX_RESERVED_OTYPE = _CC_N(MAX_RESERVED_OTYPE);
+    static constexpr uint32_t MAX_REPRESENTABLE_OTYPE = _CC_N(MAX_REPRESENTABLE_OTYPE);
+    static constexpr bool HAS_LEN_MSB = _CC_N(USES_LEN_MSB) != 0;
+    static constexpr bool USES_V9_CORRECTION_FACTORS = _CC_N(USES_V9_CORRECTION_FACTORS) != 0;
+#ifdef CC_IS_MORELLO
+    static constexpr bool IS_MORELLO = true;
+#else
+    static constexpr bool IS_MORELLO = false;
+#endif
 
     static inline addr_t compress_raw(const cap_t& csp) { return _cc_N(compress_raw)(&csp); }
     static inline cap_t decompress_raw(addr_t pesbt, addr_t cursor, bool tag, uint8_t lvbits = _CC_N(MAX_LEVEL_BITS)) {
@@ -1179,7 +1226,34 @@ public:
         return result;
     }
     static inline bounds_bits extract_bounds_bits(addr_t pesbt) { return _cc_N(extract_bounds_bits)(pesbt); }
+    static inline bool bounds_bits_valid(bounds_bits bb) { return _cc_N(bounds_bits_valid)(bb); }
+    static inline rep_range compute_representable_range(const cap_t& cap) {
+        return _cc_N(compute_representable_range)(&cap);
+    }
+    static inline addr_t cap_bounds_address(addr_t addr) { return _cc_N(cap_bounds_address)(addr); }
+    static inline bool cap_bounds_uses_value_for_exp(uint8_t exponent) {
+        return _cc_N(cap_bounds_uses_value_for_exp)(exponent);
+    }
+    static inline bool cap_bounds_uses_value(const cap_t& cap) { return _cc_N(cap_bounds_uses_value)(&cap); }
+    static inline bool cap_sign_change_causes_unrepresentability(const cap_t& cap, addr_t addr1, addr_t addr2) {
+        return _cc_N(cap_sign_change_causes_unrepresentability)(&cap, addr1, addr2);
+    }
+    static inline void set_addr(cap_t* cap, addr_t new_addr) { _cc_N(set_addr)(cap, new_addr); }
     static inline bool setbounds(cap_t* cap, length_t req_len) { return _cc_N(setbounds)(cap, req_len); }
+    static inline bool setbounds_impl(cap_t* cap, length_t req_len, addr_t* alignment_mask) {
+        return _cc_N(setbounds_impl)(cap, req_len, alignment_mask);
+    }
+    static inline bool checked_setbounds(cap_t* cap, length_t req_len) {
+        return _cc_N(checked_setbounds)(cap, req_len);
+    }
+    static inline uint32_t compute_ebt(addr_t req_base, length_t req_top, addr_t* alignment_mask, bool* exact) {
+        return _cc_N(compute_ebt)(req_base, req_top, alignment_mask, exact);
+    }
+    static inline void update_ebt(cap_t* cap, addr_t new_ebt) { _cc_N(update_ebt)(cap, new_ebt); }
+    static inline addr_t get_all_permissions(const cap_t& cap) { return _cc_N(get_all_permissions)(&cap); }
+    static inline bool set_permissions(cap_t* cap, addr_t perms) { return _cc_N(set_permissions)(cap, perms); }
+    static inline void update_otype(cap_t* cap, addr_t otype) { _cc_N(update_otype)(cap, otype); }
+    static inline void update_level(cap_t* cap, uint8_t level) { _cc_N(update_level)(cap, level); }
     static inline bool is_representable_cap_exact(const cap_t& cap) { return _cc_N(is_representable_cap_exact)(&cap); }
     static inline cap_t make_max_perms_cap(addr_t base, addr_t cursor, length_t top) {
         return _cc_N(make_max_perms_cap)(base, cursor, top);
@@ -1187,6 +1261,10 @@ public:
 #ifndef CC_IS_MORELLO
     static inline constexpr _cc_mode MODE_INT = _CC_N(MODE_INT);
     static inline constexpr _cc_mode MODE_CAP = _CC_N(MODE_CAP);
+    static inline _cc_mode get_execution_mode(const cap_t& cap) { return _cc_N(get_execution_mode)(&cap); }
+    static inline bool set_execution_mode(cap_t* cap, _cc_mode new_mode) {
+        return _cc_N(set_execution_mode)(cap, new_mode);
+    }
     static inline cap_t make_max_perms_cap(addr_t base, addr_t cursor, length_t top, _cc_mode mode,
                                            uint8_t lvbits = _CC_N(MAX_LEVEL_BITS)) {
         return _cc_N(make_max_perms_cap_ext)(base, cursor, top, mode, lvbits);
@@ -1197,6 +1275,7 @@ public:
     }
     static inline addr_t representable_length(addr_t len) { return _cc_N(get_representable_length)(len); }
     static inline addr_t representable_mask(addr_t len) { return _cc_N(get_alignment_mask)(len); }
+    static inline addr_t required_alignment(addr_t len) { return _cc_N(get_required_alignment)(len); }
     static inline bool is_representable_with_addr(const cap_t& cap, addr_t new_addr, bool precise_check) {
         return _cc_N(is_representable_with_addr)(&cap, new_addr, precise_check);
     }

@@ -11,45 +11,43 @@ using Catch::Matchers::Message;
 // like is used for the reset capability.
 #ifndef TEST_CC_IS_MORELLO
 TEST_CASE("Compressed NULL cap has canonical bounds", "[nullcap]") {
-    _cc_cap_t null_cap;
+    TestAPICC::cap_t null_cap;
     memset(&null_cap, 0, sizeof(null_cap));
-    _cc_N(update_otype)(&null_cap, _CC_N(OTYPE_UNSEALED));
-    null_cap._cr_top = _CC_N(NULL_TOP);
-    null_cap.cr_pesbt = _CC_N(NULL_PESBT);
+    TestAPICC::update_otype(&null_cap, TestAPICC::OTYPE_UNSEALED);
+    null_cap._cr_top = TestAPICC::NULL_TOP;
+    null_cap.cr_pesbt = TestAPICC::NULL_PESBT;
     bool ebt_exact = true;
-    uint32_t computed_ebt = _cc_N(compute_ebt)(null_cap.cr_base, null_cap._cr_top, NULL, &ebt_exact);
-    REQUIRE((computed_ebt & _CC_N(FIELD_EBT_MASK64)) == (null_cap.cr_pesbt & _CC_N(FIELD_EBT_MASK64)));
+    uint32_t computed_ebt = TestAPICC::compute_ebt(null_cap.cr_base, null_cap._cr_top, NULL, &ebt_exact);
+    REQUIRE((computed_ebt & TestAPICC::EBT_MASK) == (null_cap.cr_pesbt & TestAPICC::EBT_MASK));
     REQUIRE(ebt_exact);
 }
 #endif
 
 TEST_CASE("Compressed NULL cap encodes to zeroes", "[nullcap]") {
-    _cc_cap_t null_cap = TestAPICC::make_null_derived_cap(0);
-    auto pesbt = _cc_N(compress_mem)(&null_cap);
+    TestAPICC::cap_t null_cap = TestAPICC::make_null_derived_cap(0);
+    auto pesbt = TestAPICC::compress_mem(null_cap);
     auto pesbt_from_sail = TestAPICC::sail_compress_mem(null_cap);
     CHECK(pesbt == pesbt_from_sail);
-    auto pesbt_without_xor = _cc_N(compress_raw)(&null_cap);
+    auto pesbt_without_xor = TestAPICC::compress_raw(null_cap);
     auto pesbt_from_sail_without_xor = TestAPICC::sail_compress_raw(null_cap);
     CHECK(pesbt_without_xor == pesbt_from_sail_without_xor);
     fprintf(stderr, "NULL ENCODED: 0x%llx\n", (long long)pesbt_without_xor);
-    CHECK(pesbt_without_xor == _CC_N(MEM_XOR_MASK));
-    check(pesbt, (_cc_addr_t)0, "compressing NULL should result in zero pesbt");
-    _cc_cap_t decompressed;
-    memset(&decompressed, 'b', sizeof(decompressed));
-    _cc_N(decompress_mem)(pesbt, 0, false, &decompressed);
+    CHECK(pesbt_without_xor == TestAPICC::MEM_XOR_MASK);
+    check(pesbt, (TestAPICC::addr_t)0, "compressing NULL should result in zero pesbt");
+    TestAPICC::cap_t decompressed = TestAPICC::decompress_mem(pesbt, 0, false);
     CHECK_FIELD(decompressed, base, 0);
     CHECK(decompressed.address() == 0);
     CHECK_FIELD(decompressed, software_permissions, 0);
     CHECK_FIELD(decompressed, permissions, 0);
-    CHECK((decompressed.cr_pesbt & _CC_N(FIELD_EBT_MASK64)) == (_CC_N(NULL_PESBT) & _CC_N(FIELD_EBT_MASK64)));
+    CHECK((decompressed.cr_pesbt & TestAPICC::EBT_MASK) == (TestAPICC::NULL_PESBT & TestAPICC::EBT_MASK));
     CHECK(_cc_N(reserved_bits_valid)(&decompressed)); // reserved bits
-    CHECK(decompressed.length() == _CC_N(NULL_LENGTH));
-    CHECK(decompressed.top() == _CC_N(NULL_TOP));
-    CHECK_FIELD(decompressed, type, _CC_N(OTYPE_UNSEALED));
+    CHECK(decompressed.length() == TestAPICC::NULL_LENGTH);
+    CHECK(decompressed.top() == TestAPICC::NULL_TOP);
+    CHECK_FIELD(decompressed, type, TestAPICC::OTYPE_UNSEALED);
 }
 
 TEST_CASE("Zeroes decode to NULL cap", "[nullcap]") {
-    _cc_cap_t result = CompressedCapCC::decompress_mem(0, 0, false);
+    TestAPICC::cap_t result = TestAPICC::decompress_mem(0, 0, false);
     fprintf(stderr, "Decompressed NULL cap:\n");
     dump_cap_fields(stderr, result);
     fprintf(stderr, "\n");
@@ -61,57 +59,55 @@ TEST_CASE("Zeroes decode to NULL cap", "[nullcap]") {
     CHECK_FIELD(result, execution_mode, 0);
 #endif
     CHECK_FIELD(result, reserved_bits, 0);
-    CHECK((result.cr_pesbt & _CC_N(FIELD_EBT_MASK64)) == (_CC_N(NULL_PESBT) & _CC_N(FIELD_EBT_MASK64)));
-    CHECK_FIELD_RAW(result.length(), _CC_N(NULL_LENGTH));
-    CHECK_FIELD(result, type, _CC_N(OTYPE_UNSEALED));
+    CHECK((result.cr_pesbt & TestAPICC::EBT_MASK) == (TestAPICC::NULL_PESBT & TestAPICC::EBT_MASK));
+    CHECK_FIELD_RAW(result.length(), TestAPICC::NULL_LENGTH);
+    CHECK_FIELD(result, type, TestAPICC::OTYPE_UNSEALED);
 }
 
-static void check_representable(_cc_addr_t base, _cc_length_t length, _cc_addr_t offset, bool should_work,
-                                const std::string& ctx) {
+static void check_representable(TestAPICC::addr_t base, TestAPICC::length_t length, TestAPICC::addr_t offset,
+                                bool should_work, const std::string& ctx) {
     // INFO("Checking representability for " << ctx);
     // INFO("Base = " << base);
     // INFO("Length = " << length);
     // INFO("Expected to work = " << should_work);
     CAPTURE(base, length, should_work, ctx);
     bool exact_input = false;
-    _cc_length_t top = base + length;
-    const _cc_addr_t compressed = _cc_N(compute_ebt)(base, top, nullptr, &exact_input);
+    TestAPICC::length_t top = base + length;
+    const TestAPICC::addr_t compressed = TestAPICC::compute_ebt(base, top, nullptr, &exact_input);
     REQUIRE(exact_input == should_work);
 
-    _cc_cap_t decompressed;
-    memset(&decompressed, 0, sizeof(decompressed));
-    _cc_N(decompress_raw)(compressed, base + offset, false, &decompressed);
+    TestAPICC::cap_t decompressed = TestAPICC::decompress_raw(compressed, base + offset, false);
     CAPTURE(decompressed);
     bool unsealed_roundtrip =
         base == decompressed.cr_base && length == decompressed.length() && offset == decompressed.offset();
     CHECK(unsealed_roundtrip == should_work);
-    _cc_cap_t cap_sealed;
-    _cc_N(decompress_raw)(compressed, base + offset, true, &cap_sealed);
-    _cc_N(update_otype)(&cap_sealed, _CC_N(OTYPE_SENTRY));
-    _cc_N(decompress_raw)(cap_sealed.cr_pesbt, base + offset, true, &cap_sealed);
+    TestAPICC::cap_t cap_sealed = TestAPICC::decompress_raw(compressed, base + offset, true);
+    TestAPICC::update_otype(&cap_sealed, TestAPICC::OTYPE_SENTRY);
+    cap_sealed = TestAPICC::decompress_raw(cap_sealed.cr_pesbt, base + offset, true);
     bool sealed_roundtrip =
         base == decompressed.cr_base && length == decompressed.length() && offset == decompressed.offset();
     CHECK(sealed_roundtrip == unsealed_roundtrip);
 }
 
-static inline bool check_repr(bool sealed, _cc_addr_t base, _cc_addr_t length, _cc_addr_t offset) {
+static inline bool check_repr(bool sealed, TestAPICC::addr_t base, TestAPICC::addr_t length, TestAPICC::addr_t offset) {
     (void)sealed;
     auto cap = TestAPICC::make_max_perms_cap(base, base + offset, base + length);
-    return _cc_N(is_representable_cap_exact)(&cap);
+    return TestAPICC::is_representable_cap_exact(cap);
 }
 
 TEST_CASE("Check max size cap representable", "[representable]") {
     // 0000000d b:0000000000000000 l:ffffffffffffffff |o:0000000000000000 t:ffffff
-    check_representable(0, _CC_N(MAX_ADDRESS_PLUS_ONE), 0, true, "MAX_ADDRESS_PLUS_ONE length");
+    check_representable(0, TestAPICC::MAX_TOP, 0, true, "MAX_ADDRESS_PLUS_ONE length");
     check_representable(0, 0, 0, true, "zero length");
-    check_representable(0, _CC_N(MAX_ADDR), 0, false, "MAX_ADDR length");
-    check_representable((_cc_addr_t)0xffffffffff000000, 0x00000000000ffffff, 0, false, "length with too many bits");
+    check_representable(0, TestAPICC::MAX_ADDR, 0, false, "MAX_ADDR length");
+    check_representable((TestAPICC::addr_t)0xffffffffff000000, 0x00000000000ffffff, 0, false,
+                        "length with too many bits");
 }
 
 TEST_CASE("Check omnipotent capability matches sail", "[sail]") {
     // 0000000d b:0000000000000000 l:ffffffffffffffff |o:0000000000000000 t:ffffff
     auto sail_reset_cap = TestAPICC::sail_reset_capability();
-    auto cc_lib_reset_cap = TestAPICC::make_max_perms_cap(0, 0, _CC_MAX_TOP);
+    auto cc_lib_reset_cap = TestAPICC::make_max_perms_cap(0, 0, TestAPICC::MAX_TOP);
     CHECK(TestAPICC::sail_reset_pesbt() == sail_reset_cap.cr_pesbt);
     CHECK(TestAPICC::sail_reset_pesbt() == cc_lib_reset_cap.cr_pesbt);
     CHECK(sail_reset_cap == cc_lib_reset_cap);
@@ -126,22 +122,22 @@ TEST_CASE("Check make_max_perms_cap() sets cr_exp correctly", "[sail]") {
 }
 
 TEST_CASE("Check NULL mask matches sail", "[sail]") {
-    CHECK(TestAPICC::sail_null_pesbt() == _CC_N(NULL_PESBT));
-    CHECK(TestAPICC::sail_null_pesbt() == _CC_N(MEM_XOR_MASK));
+    CHECK(TestAPICC::sail_null_pesbt() == TestAPICC::NULL_PESBT);
+    CHECK(TestAPICC::sail_null_pesbt() == TestAPICC::MEM_XOR_MASK);
 }
 
 TEST_CASE("Check reset PESBT matches sail", "[sail]") {
     TestAPICC::cap_t reset_cap = TestAPICC::sail_reset_capability();
-    CHECK(TestAPICC::compress_raw(reset_cap) == _CC_N(RESET_PESBT));
+    CHECK(TestAPICC::compress_raw(reset_cap) == TestAPICC::RESET_PESBT);
     // reset_pesbt returns the internal "raw" pesbt value rather than the in-memory representation
-    CHECK(TestAPICC::sail_reset_pesbt() == _CC_N(RESET_PESBT));
-    CHECK(TestAPICC::compress_mem(reset_cap) == (_CC_N(RESET_PESBT) ^ _CC_N(MEM_XOR_MASK)));
+    CHECK(TestAPICC::sail_reset_pesbt() == TestAPICC::RESET_PESBT);
+    CHECK(TestAPICC::compress_mem(reset_cap) == (TestAPICC::RESET_PESBT ^ TestAPICC::MEM_XOR_MASK));
     fprintf(stderr, "Decompressed reset cap:\n");
     dump_cap_fields(stderr, reset_cap);
     fprintf(stderr, "\n");
 }
 
-static inline TestAPICC::cap_t checkFastRepCheckSucceeds(const _cc_cap_t& cap, _cc_addr_t new_addr,
+static inline TestAPICC::cap_t checkFastRepCheckSucceeds(const TestAPICC::cap_t& cap, TestAPICC::addr_t new_addr,
                                                          bool set_addr_should_retain_tag = true) {
     bool sail_fast_rep = TestAPICC::sail_fast_is_representable(cap, new_addr);
     bool cc_fast_rep = _cc_N(_fast_is_representable_new_addr)(&cap, new_addr);
@@ -160,8 +156,8 @@ static inline TestAPICC::cap_t checkFastRepCheckSucceeds(const _cc_cap_t& cap, _
     updated.cr_tag = true;
     // Updating the address should retain the tag and bounds should stay the same.
     // Calls to set_addr checksfor sealed, so unseal to ensure set_addr only checks representability.
-    _cc_N(update_otype)(&updated, _CC_N(OTYPE_UNSEALED));
-    _cc_N(set_addr)(&updated, new_addr);
+    TestAPICC::update_otype(&updated, TestAPICC::OTYPE_UNSEALED);
+    TestAPICC::set_addr(&updated, new_addr);
     CHECK(updated.cr_tag == set_addr_should_retain_tag);
     if (set_addr_should_retain_tag) {
         CHECK(updated.base() == cap.base());
@@ -200,20 +196,20 @@ static inline void checkRepCheckFails(_cc_addr_t pesbt, _cc_addr_t addr, _cc_add
 }
 
 TEST_CASE("Omnipotent cap representable", "") {
-    TestAPICC::cap_t max_cap = TestAPICC::make_max_perms_cap(0, 0, _CC_MAX_TOP);
+    TestAPICC::cap_t max_cap = TestAPICC::make_max_perms_cap(0, 0, TestAPICC::MAX_TOP);
     // Check that various address are representable with a full-address-space capability.
     checkFastRepCheckSucceeds(max_cap, 0);
     checkFastRepCheckSucceeds(max_cap, 1);
-    checkFastRepCheckSucceeds(max_cap, _CC_MAX_ADDR - 1);
-    checkFastRepCheckSucceeds(max_cap, _CC_MAX_ADDR);
-    checkFastRepCheckSucceeds(max_cap, _CC_MAX_ADDR >> 1);
+    checkFastRepCheckSucceeds(max_cap, TestAPICC::MAX_ADDR - 1);
+    checkFastRepCheckSucceeds(max_cap, TestAPICC::MAX_ADDR);
+    checkFastRepCheckSucceeds(max_cap, TestAPICC::MAX_ADDR >> 1);
     // Alternating ones and zeroes
-    checkFastRepCheckSucceeds(max_cap, (_cc_addr_t)UINT64_C(0xaaaaaaaaaaaaaaaa));
+    checkFastRepCheckSucceeds(max_cap, (TestAPICC::addr_t)UINT64_C(0xaaaaaaaaaaaaaaaa));
     // And a few arbitrary values
     checkFastRepCheckSucceeds(max_cap, 0x3fffca);
     checkFastRepCheckSucceeds(max_cap, 0x12345678);
     checkFastRepCheckSucceeds(max_cap, 1234);
-    checkFastRepCheckSucceeds(max_cap, _CC_MAX_ADDR - 1234);
+    checkFastRepCheckSucceeds(max_cap, TestAPICC::MAX_ADDR - 1234);
 }
 
 TEST_CASE("pesbt_is_correct ignores cr_extra", "") {
@@ -225,32 +221,32 @@ TEST_CASE("pesbt_is_correct ignores cr_extra", "") {
 }
 
 TEST_CASE("common permissions for almighty", "[perms]") {
-    TestAPICC::cap_t max_cap = TestAPICC::make_max_perms_cap(0, 0, _CC_MAX_TOP);
+    TestAPICC::cap_t max_cap = TestAPICC::make_max_perms_cap(0, 0, TestAPICC::MAX_TOP);
     CHECK(max_cap.all_permissions() > 1);
     // Execute and ASR are supported in all implementations, check that they are set.
     CHECK(max_cap.has_permissions(_CC_N(PERM_EXECUTE)));
     CHECK(max_cap.has_permissions(_CC_N(PERM_ACCESS_SYS_REGS)));
-    CHECK(max_cap.software_permissions() == _CC_N(UPERMS_ALL));
+    CHECK(max_cap.software_permissions() == TestAPICC::UPERMS_ALL);
 }
 
 TEST_CASE("set zero and almighty permissions", "[perms]") {
-    TestAPICC::cap_t max_cap = TestAPICC::make_max_perms_cap(0, 0, _CC_MAX_TOP);
+    TestAPICC::cap_t max_cap = TestAPICC::make_max_perms_cap(0, 0, TestAPICC::MAX_TOP);
     CHECK(max_cap.all_permissions() > 1);
-    CHECK((max_cap.all_permissions() & _CC_N(PERM_SW_ALL)) == _CC_N(PERM_SW_ALL));
-    CHECK((max_cap.all_permissions() & _CC_N(PERMS_MASK)) == _CC_N(PERMS_MASK));
+    CHECK((max_cap.all_permissions() & TestAPICC::PERM_SW_ALL) == TestAPICC::PERM_SW_ALL);
+    CHECK((max_cap.all_permissions() & TestAPICC::PERMS_MASK) == TestAPICC::PERMS_MASK);
 #ifndef TEST_CC_IS_MORELLO
     // Clearing permission may also modify mode bit, preemptively set cap mode
-    CHECK(_cc_N(set_execution_mode)(&max_cap, _CC_N(MODE_CAP)) == true);
+    CHECK(TestAPICC::set_execution_mode(&max_cap, TestAPICC::MODE_CAP) == true);
 #endif
     // Should be able to clear all permissions
-    CHECK(_cc_N(set_permissions)(&max_cap, 0) == true);
+    CHECK(TestAPICC::set_permissions(&max_cap, 0) == true);
     CHECK(max_cap.has_permissions(_CC_N(PERM_EXECUTE)) == false);
     CHECK(max_cap.has_permissions(_CC_N(PERM_ACCESS_SYS_REGS)) == false);
     CHECK(max_cap.software_permissions() == 0);
     // Setting all permission bits should be fine and return max perms cap.
-    CHECK(_cc_N(set_permissions)(&max_cap, _CC_N(PERMS_MASK)) == true);
-    CHECK(max_cap.software_permissions() == _CC_N(UPERMS_ALL));
-    CHECK((max_cap.all_permissions() & _CC_N(PERMS_MASK)) == _CC_N(PERMS_MASK));
+    CHECK(TestAPICC::set_permissions(&max_cap, TestAPICC::PERMS_MASK) == true);
+    CHECK(max_cap.software_permissions() == TestAPICC::UPERMS_ALL);
+    CHECK((max_cap.all_permissions() & TestAPICC::PERMS_MASK) == TestAPICC::PERMS_MASK);
 }
 
 TEST_CASE("set invalid perms", "[perms]") {
@@ -302,86 +298,86 @@ TEST_CASE("test old permissions API", "[perms]") {
 
 #ifndef TEST_CC_IS_MORELLO
 TEST_CASE("test mode API", "[perms]") {
-    constexpr bool is_isa_v9 = _CC_N(USES_V9_CORRECTION_FACTORS);
-    const TestAPICC::cap_t max_cap = TestAPICC::make_max_perms_cap(0, 0, _CC_MAX_TOP);
+    constexpr bool is_isa_v9 = TestAPICC::USES_V9_CORRECTION_FACTORS;
+    const TestAPICC::cap_t max_cap = TestAPICC::make_max_perms_cap(0, 0, TestAPICC::MAX_TOP);
     const TestAPICC::cap_t null_cap = TestAPICC::make_null_derived_cap(0);
     // NULL cap always has a mode of zero (capmode for RISC-V, intmode for V9).
-    CHECK(_cc_N(get_execution_mode)(&null_cap) == (_cc_mode)0);
-    CHECK(_cc_N(get_execution_mode)(&null_cap) == (is_isa_v9 ? _CC_N(MODE_INT) : _CC_N(MODE_CAP)));
+    CHECK(TestAPICC::get_execution_mode(null_cap) == (_cc_mode)0);
+    CHECK(TestAPICC::get_execution_mode(null_cap) == (is_isa_v9 ? TestAPICC::MODE_INT : TestAPICC::MODE_CAP));
     // The infinite cap always has integer mode
-    CHECK(_cc_N(get_execution_mode)(&max_cap) == _CC_N(MODE_INT));
+    CHECK(TestAPICC::get_execution_mode(max_cap) == TestAPICC::MODE_INT);
 
     {
         auto cap = max_cap;
-        CHECK(_cc_N(set_execution_mode)(&cap, _CC_N(MODE_INT))); // No change
-        CHECK(_cc_N(get_execution_mode)(&cap) == _CC_N(MODE_INT));
-        CHECK(_cc_N(set_execution_mode)(&cap, _CC_N(MODE_CAP))); // Change to capmode
-        CHECK(_cc_N(get_execution_mode)(&cap) == _CC_N(MODE_CAP));
-        CHECK(_cc_N(set_execution_mode)(&cap, _CC_N(MODE_INT))); // Change back to capmode should be ok
-        CHECK(_cc_N(get_execution_mode)(&cap) == _CC_N(MODE_INT));
+        CHECK(TestAPICC::set_execution_mode(&cap, TestAPICC::MODE_INT)); // No change
+        CHECK(TestAPICC::get_execution_mode(cap) == TestAPICC::MODE_INT);
+        CHECK(TestAPICC::set_execution_mode(&cap, TestAPICC::MODE_CAP)); // Change to capmode
+        CHECK(TestAPICC::get_execution_mode(cap) == TestAPICC::MODE_CAP);
+        CHECK(TestAPICC::set_execution_mode(&cap, TestAPICC::MODE_INT)); // Change back to intmode should be ok
+        CHECK(TestAPICC::get_execution_mode(cap) == TestAPICC::MODE_INT);
     }
     {
         auto cap = null_cap;
         if (is_isa_v9) {
             // For ISAv9, the mode can always be updated.
-            CHECK(_cc_N(get_execution_mode)(&cap) == _CC_N(MODE_INT));
-            CHECK(_cc_N(set_execution_mode)(&cap, _CC_N(MODE_CAP)) == true);
-            CHECK(_cc_N(get_execution_mode)(&cap) == _CC_N(MODE_CAP));
+            CHECK(TestAPICC::get_execution_mode(cap) == TestAPICC::MODE_INT);
+            CHECK(TestAPICC::set_execution_mode(&cap, TestAPICC::MODE_CAP) == true);
+            CHECK(TestAPICC::get_execution_mode(cap) == TestAPICC::MODE_CAP);
         } else {
             // For the RISC-V standard version, we require execute permissions to change the mode
             CHECK(cap.has_permissions(_CC_N(PERM_EXECUTE)) == false);
-            CHECK(_cc_N(get_execution_mode)(&cap) == _CC_N(MODE_CAP));
-            CHECK(_cc_N(set_execution_mode)(&cap, _CC_N(MODE_INT)) == false);
-            CHECK(_cc_N(get_execution_mode)(&cap) == _CC_N(MODE_CAP));
+            CHECK(TestAPICC::get_execution_mode(cap) == TestAPICC::MODE_CAP);
+            CHECK(TestAPICC::set_execution_mode(&cap, TestAPICC::MODE_INT) == false);
+            CHECK(TestAPICC::get_execution_mode(cap) == TestAPICC::MODE_CAP);
             // Even setting the mode to the current mode should return failure.
-            CHECK(_cc_N(set_execution_mode)(&cap, _CC_N(MODE_CAP)) == false);
-            CHECK(_cc_N(get_execution_mode)(&cap) == _CC_N(MODE_CAP));
+            CHECK(TestAPICC::set_execution_mode(&cap, TestAPICC::MODE_CAP) == false);
+            CHECK(TestAPICC::get_execution_mode(cap) == TestAPICC::MODE_CAP);
         }
     }
     if (!is_isa_v9) {
         // For the RISC-V standard version, clearing PERM_EXECUTE will enter MODE_CAP
         auto cap = max_cap;
-        CHECK(_cc_N(set_execution_mode)(&cap, _CC_N(MODE_INT)));
-        CHECK(_cc_N(get_execution_mode)(&cap) == _CC_N(MODE_INT));
-        CHECK(_cc_N(set_permissions)(&cap, _CC_N(PERMS_MASK) & ~_CC_N(PERM_EXECUTE)) == false);
-        CHECK(_cc_N(get_execution_mode)(&cap) == _CC_N(MODE_CAP));
+        CHECK(TestAPICC::set_execution_mode(&cap, TestAPICC::MODE_INT));
+        CHECK(TestAPICC::get_execution_mode(cap) == TestAPICC::MODE_INT);
+        CHECK(TestAPICC::set_permissions(&cap, TestAPICC::PERMS_MASK & ~_CC_N(PERM_EXECUTE)) == false);
+        CHECK(TestAPICC::get_execution_mode(cap) == TestAPICC::MODE_CAP);
     }
 }
 
 TEST_CASE("removing ASR should not throw", "[perms]") {
-    TestAPICC::cap_t max_cap = TestAPICC::make_max_perms_cap(0, 0, _CC_MAX_TOP);
+    TestAPICC::cap_t max_cap = TestAPICC::make_max_perms_cap(0, 0, TestAPICC::MAX_TOP);
     CHECK(max_cap.has_permissions(_CC_N(PERM_EXECUTE)));
     CHECK(max_cap.has_permissions(_CC_N(PERM_ACCESS_SYS_REGS)));
-    const _cc_addr_t initial_perms = max_cap.all_permissions();
+    const TestAPICC::addr_t initial_perms = TestAPICC::get_all_permissions(max_cap);
     // Keeping the reserved one-bits set should not be an API violation.
-    CHECK(_cc_N(set_permissions)(&max_cap, initial_perms & ~_CC_N(PERM_ACCESS_SYS_REGS)) == true);
+    CHECK(TestAPICC::set_permissions(&max_cap, initial_perms & ~_CC_N(PERM_ACCESS_SYS_REGS)) == true);
     CHECK(max_cap.has_permissions(_CC_N(PERM_EXECUTE)));
     CHECK(!max_cap.has_permissions(_CC_N(PERM_ACCESS_SYS_REGS)));
 }
 
 TEST_CASE("removing ASR should not affect mode", "[perms]") {
-    const TestAPICC::cap_t max_cap = TestAPICC::make_max_perms_cap(0, 0, _CC_MAX_TOP);
+    const TestAPICC::cap_t max_cap = TestAPICC::make_max_perms_cap(0, 0, TestAPICC::MAX_TOP);
     CHECK(max_cap.has_permissions(_CC_N(PERM_EXECUTE)));
     CHECK(max_cap.has_permissions(_CC_N(PERM_ACCESS_SYS_REGS)));
-    const _cc_addr_t initial_perms = max_cap.all_permissions();
+    const TestAPICC::addr_t initial_perms = TestAPICC::get_all_permissions(max_cap);
     {
         auto cap = max_cap;
-        _cc_mode initial_mode = _cc_N(get_execution_mode(&max_cap));
-        CHECK(_cc_N(set_permissions)(&cap, initial_perms & ~_CC_N(PERM_ACCESS_SYS_REGS)) == true);
-        CHECK(_cc_N(get_execution_mode(&cap)) == initial_mode); // mode should not have changed
+        _cc_mode initial_mode = TestAPICC::get_execution_mode(max_cap);
+        CHECK(TestAPICC::set_permissions(&cap, initial_perms & ~_CC_N(PERM_ACCESS_SYS_REGS)) == true);
+        CHECK(TestAPICC::get_execution_mode(cap) == initial_mode); // mode should not have changed
     }
-    for (auto mode : {_CC_N(MODE_INT), _CC_N(MODE_CAP)}) {
+    for (auto mode : {TestAPICC::MODE_INT, TestAPICC::MODE_CAP}) {
         auto cap = max_cap;
-        CHECK(_cc_N(set_execution_mode(&cap, mode))); // setting mode should work
-        CHECK(_cc_N(set_permissions)(&cap, initial_perms & ~_CC_N(PERM_ACCESS_SYS_REGS)) == true);
-        CHECK(_cc_N(get_execution_mode(&cap)) == mode); // mode should not have changed
+        CHECK(TestAPICC::set_execution_mode(&cap, mode)); // setting mode should work
+        CHECK(TestAPICC::set_permissions(&cap, initial_perms & ~_CC_N(PERM_ACCESS_SYS_REGS)) == true);
+        CHECK(TestAPICC::get_execution_mode(cap) == mode); // mode should not have changed
     }
 }
 
 #endif
 
 TEST_CASE("get level from max perms", "[perms]") {
-    const TestAPICC::cap_t max_cap = TestAPICC::make_max_perms_cap(0, 0, _CC_MAX_TOP);
+    const TestAPICC::cap_t max_cap = TestAPICC::make_max_perms_cap(0, 0, TestAPICC::MAX_TOP);
     CHECK(max_cap.level() == _CC_N(MAX_LEVEL_VALUE));
     const TestAPICC::cap_t null_cap = TestAPICC::make_null_derived_cap(0);
     CHECK(null_cap.level() == 0);
@@ -389,7 +385,8 @@ TEST_CASE("get level from max perms", "[perms]") {
 
 #if _CC_N(MAX_LEVEL_BITS) != _CC_N(MANDATORY_LEVEL_BITS)
 TEST_CASE("get level from max perms (no levels)", "[perms]") {
-    const TestAPICC::cap_t max_cap_no_levels = TestAPICC::make_max_perms_cap(0, 0, _CC_MAX_TOP, TestAPICC::MODE_INT, 0);
+    const TestAPICC::cap_t max_cap_no_levels =
+        TestAPICC::make_max_perms_cap(0, 0, TestAPICC::MAX_TOP, TestAPICC::MODE_INT, 0);
     CHECK(max_cap_no_levels.level() == 1); // When levels are not supported always report 1
     const TestAPICC::cap_t null_cap_no_levels = TestAPICC::make_null_derived_cap(0, 0);
     CHECK(null_cap_no_levels.level() == 1);
@@ -397,19 +394,19 @@ TEST_CASE("get level from max perms (no levels)", "[perms]") {
 #endif
 
 TEST_CASE("Update level", "[perms]") {
-    TestAPICC::cap_t cap = TestAPICC::make_max_perms_cap(0, 0, _CC_MAX_TOP);
+    TestAPICC::cap_t cap = TestAPICC::make_max_perms_cap(0, 0, TestAPICC::MAX_TOP);
     CHECK(cap.level() == _CC_N(MAX_LEVEL_VALUE));
-    _cc_N(update_level)(&cap, 0);
+    TestAPICC::update_level(&cap, 0);
     CHECK(cap.level() == 0);
-    _cc_N(update_level)(&cap, 1);
+    TestAPICC::update_level(&cap, 1);
     CHECK(cap.level() == 1);
 #ifndef NDEBUG
     // Setting reserved-zero permissions should be rejected
-    CHECK_THROWS_MATCHES(_cc_N(update_level)(&cap, 7), std::invalid_argument, Message("invalid level"));
+    CHECK_THROWS_MATCHES(TestAPICC::update_level(&cap, 7), std::invalid_argument, Message("invalid level"));
 #if _CC_N(MAX_LEVEL_BITS) == _CC_N(MANDATORY_LEVEL_BITS)
     // For RISC-V we can update the level on sealed caps, for V9 and morello this is not possible
-    _cc_N(update_otype)(&cap, _CC_N(OTYPE_SENTRY));
-    CHECK_THROWS_MATCHES(_cc_N(update_level)(&cap, 0), std::invalid_argument,
+    TestAPICC::update_otype(&cap, TestAPICC::OTYPE_SENTRY);
+    CHECK_THROWS_MATCHES(TestAPICC::update_level(&cap, 0), std::invalid_argument,
                          Message("cannot update level on sealed caps"));
 #endif
 #endif
@@ -417,81 +414,83 @@ TEST_CASE("Update level", "[perms]") {
 
 TEST_CASE("Update level using set_perms API", "[perms]") {
 #if _CC_N(MAX_LEVEL_BITS) == _CC_N(MANDATORY_LEVEL_BITS)
-    _cc_addr_t level_perm = _CC_N(PERM_GLOBAL);
+    TestAPICC::addr_t level_perm = _CC_N(PERM_GLOBAL);
 #else
-    _cc_addr_t level_perm = _CC_N(PERM_LEVEL);
+    TestAPICC::addr_t level_perm = _CC_N(PERM_LEVEL);
 #endif
     // CHECK that we can change the level use the permissions API as well
-    TestAPICC::cap_t cap = TestAPICC::make_max_perms_cap(0, 0, _CC_MAX_TOP);
+    TestAPICC::cap_t cap = TestAPICC::make_max_perms_cap(0, 0, TestAPICC::MAX_TOP);
     CHECK(cap.level() == _CC_N(MAX_LEVEL_VALUE));
     CHECK((cap.permissions() & level_perm) != 0);
-    _cc_N(set_permissions)(&cap, cap.permissions() & ~level_perm);
+    TestAPICC::set_permissions(&cap, cap.permissions() & ~level_perm);
     CHECK(cap.level() == 0);
     CHECK((cap.permissions() & level_perm) == 0);
 }
 
 #if _CC_N(MAX_LEVEL_BITS) != _CC_N(MANDATORY_LEVEL_BITS)
 TEST_CASE("update level (no levels)", "[perms]") {
-    TestAPICC::cap_t cap_no_levels = TestAPICC::make_max_perms_cap(0, 0, _CC_MAX_TOP, TestAPICC::MODE_INT, 0);
+    TestAPICC::cap_t cap_no_levels = TestAPICC::make_max_perms_cap(0, 0, TestAPICC::MAX_TOP, TestAPICC::MODE_INT, 0);
     CHECK(_cc_N(get_lvbits)(&cap_no_levels) == 0);
     CHECK(cap_no_levels.level() == 1); // When levels are not supported always report 1
     // No-op change to level is ok
-    _cc_N(update_level)(&cap_no_levels, 1);
+    TestAPICC::update_level(&cap_no_levels, 1);
     CHECK(cap_no_levels.level() == 1);
 #ifndef NDEBUG
     // Setting level to a value other than 1 should be rejected
-    CHECK_THROWS_MATCHES(_cc_N(update_level)(&cap_no_levels, 0), std::invalid_argument,
+    CHECK_THROWS_MATCHES(TestAPICC::update_level(&cap_no_levels, 0), std::invalid_argument,
                          Message("cannot change level when levels are reserved"));
-    CHECK_THROWS_MATCHES(_cc_N(update_level)(&cap_no_levels, 2), std::invalid_argument, Message("invalid level"));
+    CHECK_THROWS_MATCHES(TestAPICC::update_level(&cap_no_levels, 2), std::invalid_argument, Message("invalid level"));
 #endif
 }
 #endif
 
 #ifndef TEST_CC_IS_CHERI256
 TEST_CASE("Representable range geometry", "[representable]") {
-    const _cc_cap_t inf = TestAPICC::make_max_perms_cap(0, 0, _CC_MAX_TOP);
-    const _cc_rep_range inf_rep = _cc_N(compute_representable_range)(&inf);
+    const TestAPICC::cap_t inf = TestAPICC::make_max_perms_cap(0, 0, TestAPICC::MAX_TOP);
+    const TestAPICC::rep_range inf_rep = TestAPICC::compute_representable_range(inf);
     CHECK(inf_rep.rep_min == 0);
-    CHECK(inf_rep.rep_max == _CC_MAX_TOP);
-    CHECK(inf_rep.rep_span == _CC_MAX_TOP);
+    CHECK(inf_rep.rep_max == TestAPICC::MAX_TOP);
+    CHECK(inf_rep.rep_span == TestAPICC::MAX_TOP);
 
     // Small exact capability (IE=0, E=0)
-    const _cc_cap_t small = TestAPICC::make_max_perms_cap(0x10000, 0x10010, 0x10020);
-    const _cc_rep_range small_rep = _cc_N(compute_representable_range)(&small);
+    const TestAPICC::cap_t small = TestAPICC::make_max_perms_cap(0x10000, 0x10010, 0x10020);
+    const TestAPICC::rep_range small_rep = TestAPICC::compute_representable_range(small);
     CHECK(small_rep.align_bits == 0);
     CHECK(small_rep.rep_min <= small.base());
     CHECK(small_rep.rep_max >= small.top());
     CHECK(small_rep.rep_max - small_rep.rep_min == small_rep.rep_span);
-    CHECK(_cc_N(is_representable_with_addr)(&small, small_rep.rep_min, true));
-    CHECK(_cc_N(is_representable_with_addr)(&small, (_cc_addr_t)(small_rep.rep_max - 1), true));
+    CHECK(TestAPICC::is_representable_with_addr(small, small_rep.rep_min, true));
+    CHECK(TestAPICC::is_representable_with_addr(small, (TestAPICC::addr_t)(small_rep.rep_max - 1), true));
     if (small_rep.rep_min > 0) {
-        CHECK_FALSE(_cc_N(is_representable_with_addr)(&small, small_rep.rep_min - 1, true));
+        CHECK_FALSE(TestAPICC::is_representable_with_addr(small, small_rep.rep_min - 1, true));
     }
-    if (small_rep.rep_max < _CC_MAX_TOP) {
-        CHECK_FALSE(_cc_N(is_representable_with_addr)(&small, (_cc_addr_t)small_rep.rep_max, true));
+    if (small_rep.rep_max < TestAPICC::MAX_TOP) {
+        CHECK_FALSE(TestAPICC::is_representable_with_addr(small, (TestAPICC::addr_t)small_rep.rep_max, true));
     }
 
     // Larger capability with non-zero exponent and non-zero low bits of B
     // (exercises v9/Morello R3 << (MW - 3) truncation vs RISC-V full-precision R)
-    const _cc_addr_t large_base = 0x123000;
-    const _cc_addr_t large_len = 0x40000;
-    _cc_cap_t large = TestAPICC::make_max_perms_cap(0, large_base, _CC_MAX_TOP);
-    _cc_N(setbounds)(&large, large_len);
-    const _cc_bounds_bits lbb = _cc_N(extract_bounds_bits)(large.cr_pesbt);
-    const _cc_rep_range large_rep = _cc_N(compute_representable_range)(&large);
+    const TestAPICC::addr_t large_base = 0x123000;
+    const TestAPICC::addr_t large_len = 0x40000;
+    TestAPICC::cap_t large = TestAPICC::make_max_perms_cap(0, large_base, TestAPICC::MAX_TOP);
+    TestAPICC::setbounds(&large, large_len);
+    const TestAPICC::bounds_bits lbb = TestAPICC::extract_bounds_bits(large.cr_pesbt);
+    const TestAPICC::rep_range large_rep = TestAPICC::compute_representable_range(large);
     REQUIRE(large.cr_bounds_valid);
+    CHECK(TestAPICC::bounds_bits_valid(lbb));
     CHECK(lbb.IE);
-    CHECK(large_rep.align_bits == lbb.E + _CC_EXP_LOW_WIDTH);
+    CHECK(large_rep.align_bits == lbb.E + TestAPICC::EXP_LOW_WIDTH);
+    CHECK(TestAPICC::required_alignment(large_len) == (TestAPICC::addr_t(1) << large_rep.align_bits));
     CHECK(large_rep.rep_min <= large.base());
     CHECK(large_rep.rep_max >= large.top());
     CHECK(large_rep.rep_max - large_rep.rep_min == large_rep.rep_span);
-    CHECK(_cc_N(is_representable_with_addr)(&large, large_rep.rep_min, true));
-    CHECK(_cc_N(is_representable_with_addr)(&large, (_cc_addr_t)(large_rep.rep_max - 1), true));
+    CHECK(TestAPICC::is_representable_with_addr(large, large_rep.rep_min, true));
+    CHECK(TestAPICC::is_representable_with_addr(large, (TestAPICC::addr_t)(large_rep.rep_max - 1), true));
     if (large_rep.rep_min > 0) {
-        CHECK_FALSE(_cc_N(is_representable_with_addr)(&large, large_rep.rep_min - 1, true));
+        CHECK_FALSE(TestAPICC::is_representable_with_addr(large, large_rep.rep_min - 1, true));
     }
-    if (large_rep.rep_max < _CC_MAX_TOP) {
-        CHECK_FALSE(_cc_N(is_representable_with_addr)(&large, (_cc_addr_t)large_rep.rep_max, true));
+    if (large_rep.rep_max < TestAPICC::MAX_TOP) {
+        CHECK_FALSE(TestAPICC::is_representable_with_addr(large, (TestAPICC::addr_t)large_rep.rep_max, true));
     }
 }
 #endif
