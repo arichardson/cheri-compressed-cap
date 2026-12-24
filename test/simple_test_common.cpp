@@ -446,3 +446,52 @@ TEST_CASE("update level (no levels)", "[perms]") {
 #endif
 }
 #endif
+
+#ifndef TEST_CC_IS_CHERI256
+TEST_CASE("Representable range geometry", "[representable]") {
+    const _cc_cap_t inf = TestAPICC::make_max_perms_cap(0, 0, _CC_MAX_TOP);
+    const _cc_rep_range inf_rep = _cc_N(compute_representable_range)(&inf);
+    CHECK(inf_rep.rep_min == 0);
+    CHECK(inf_rep.rep_max == _CC_MAX_TOP);
+    CHECK(inf_rep.rep_span == _CC_MAX_TOP);
+
+    // Small exact capability (IE=0, E=0)
+    const _cc_cap_t small = TestAPICC::make_max_perms_cap(0x10000, 0x10010, 0x10020);
+    const _cc_rep_range small_rep = _cc_N(compute_representable_range)(&small);
+    CHECK(small_rep.align_bits == 0);
+    CHECK(small_rep.rep_min <= small.base());
+    CHECK(small_rep.rep_max >= small.top());
+    CHECK(small_rep.rep_max - small_rep.rep_min == small_rep.rep_span);
+    CHECK(_cc_N(is_representable_with_addr)(&small, small_rep.rep_min, true));
+    CHECK(_cc_N(is_representable_with_addr)(&small, (_cc_addr_t)(small_rep.rep_max - 1), true));
+    if (small_rep.rep_min > 0) {
+        CHECK_FALSE(_cc_N(is_representable_with_addr)(&small, small_rep.rep_min - 1, true));
+    }
+    if (small_rep.rep_max < _CC_MAX_TOP) {
+        CHECK_FALSE(_cc_N(is_representable_with_addr)(&small, (_cc_addr_t)small_rep.rep_max, true));
+    }
+
+    // Larger capability with non-zero exponent and non-zero low bits of B
+    // (exercises v9/Morello R3 << (MW - 3) truncation vs RISC-V full-precision R)
+    const _cc_addr_t large_base = 0x123000;
+    const _cc_addr_t large_len = 0x40000;
+    _cc_cap_t large = TestAPICC::make_max_perms_cap(0, large_base, _CC_MAX_TOP);
+    _cc_N(setbounds)(&large, large_len);
+    const _cc_bounds_bits lbb = _cc_N(extract_bounds_bits)(large.cr_pesbt);
+    const _cc_rep_range large_rep = _cc_N(compute_representable_range)(&large);
+    REQUIRE(large.cr_bounds_valid);
+    CHECK(lbb.IE);
+    CHECK(large_rep.align_bits == lbb.E + _CC_EXP_LOW_WIDTH);
+    CHECK(large_rep.rep_min <= large.base());
+    CHECK(large_rep.rep_max >= large.top());
+    CHECK(large_rep.rep_max - large_rep.rep_min == large_rep.rep_span);
+    CHECK(_cc_N(is_representable_with_addr)(&large, large_rep.rep_min, true));
+    CHECK(_cc_N(is_representable_with_addr)(&large, (_cc_addr_t)(large_rep.rep_max - 1), true));
+    if (large_rep.rep_min > 0) {
+        CHECK_FALSE(_cc_N(is_representable_with_addr)(&large, large_rep.rep_min - 1, true));
+    }
+    if (large_rep.rep_max < _CC_MAX_TOP) {
+        CHECK_FALSE(_cc_N(is_representable_with_addr)(&large, (_cc_addr_t)large_rep.rep_max, true));
+    }
+}
+#endif

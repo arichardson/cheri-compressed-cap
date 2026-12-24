@@ -338,8 +338,8 @@ _CC_DEPRECATED("Use set_permissions") static inline void _cc_N(update_uperms)(_c
     _cc_N(set_permissions)(cap, ((value << _CC_N(UPERMS_SHFT)) & _CC_N(PERM_SW_ALL)) | old_arch_perms);
 }
 
-/// Extract the bits used for bounds and infer the top two bits of T
-static inline _cc_bounds_bits _cc_N(extract_bounds_bits)(_cc_addr_t pesbt) {
+static inline _cc_bounds_bits _cc_N(_extract_bounds_bits_impl)(_cc_addr_t pesbt, uint8_t* l_carry_out,
+                                                               uint8_t* l_msb_out) {
     uint32_t BWidth = _CC_MANTISSA_WIDTH;
     uint32_t BMask = (1u << BWidth) - 1;
     uint32_t TMask = BMask >> 2;
@@ -379,7 +379,16 @@ static inline _cc_bounds_bits _cc_N(extract_bounds_bits)(_cc_addr_t pesbt) {
     uint64_t BTop2 = _cc_N(getbits)(result.B, _CC_MANTISSA_WIDTH - 2, 2);
     uint8_t T_infer = (BTop2 + L_carry + L_msb) & 0x3;
     result.T |= ((uint16_t)T_infer) << (BWidth - 2);
+    if (l_carry_out)
+        *l_carry_out = L_carry;
+    if (l_msb_out)
+        *l_msb_out = L_msb;
     return result;
+}
+
+/// Extract the bits used for bounds and infer the top two bits of T
+static inline _cc_bounds_bits _cc_N(extract_bounds_bits)(_cc_addr_t pesbt) {
+    return _cc_N(_extract_bounds_bits_impl)(pesbt, NULL, NULL);
 }
 
 // Certain bit patterns can result in invalid bounds bits. These values must never be tagged!
@@ -408,6 +417,51 @@ static inline _cc_addr_t _cc_N(cap_bounds_address)(_cc_addr_t addr) {
     return cursor;
 }
 
+static inline bool _cc_N(cap_bounds_uses_value_for_exp)(uint8_t exponent) {
+    return exponent < (sizeof(_cc_addr_t) * 8) - _CC_MANTISSA_WIDTH;
+}
+
+static inline uint16_t _cc_N(compute_rep_limit)(uint16_t B) {
+#if _CC_N(USES_V9_CORRECTION_FACTORS) != 0
+    // let R3 = B3 - 0b001 in /* wraps */
+    unsigned B3 = (unsigned)_cc_truncateLSB(_CC_MANTISSA_WIDTH)(B, 3);
+    unsigned R3 = (unsigned)_cc_N(truncate64)(B3 - 1, 3); // B3 == 0 ? 7 : B3 - 1;
+    return (uint16_t)(R3 << (_CC_MANTISSA_WIDTH - 3));
+#else
+    return (uint16_t)_cc_N(truncate64)((unsigned)B - (1u << (_CC_MANTISSA_WIDTH - 2)), _CC_MANTISSA_WIDTH);
+#endif
+}
+
+struct _cc_N(_bounds_geometry) {
+    _cc_addr_t a_top;
+    uint16_t A;
+    uint16_t R;
+    int8_t a_hi;
+    int8_t c_b;
+    int8_t c_t;
+    uint8_t E;
+};
+
+static inline struct _cc_N(_bounds_geometry) _cc_N(_compute_bounds_geometry)(_cc_bounds_bits bounds,
+                                                                             _cc_addr_t cursor) {
+    struct _cc_N(_bounds_geometry) out;
+    // For v9/Morello we have to clamp E to max_E: let E = min(maxE, unsigned(c.E))
+    out.E = _CC_MIN(_CC_MAX_EXPONENT, bounds.E);
+    out.A = (uint16_t)_cc_N(truncate64)(cursor >> out.E, _CC_MANTISSA_WIDTH);
+    out.R = _cc_N(compute_rep_limit)(bounds.B);
+    /* Do address, base and top lie in the R aligned region above the one containing R?
+     * For v9/Morello, R has zero low bits so comparing the full MW-bit values is equivalent to comparing top 3 bits. */
+    int aHi = out.A < out.R ? 1 : 0;
+    int bHi = bounds.B < out.R ? 1 : 0;
+    int tHi = bounds.T < out.R ? 1 : 0;
+    out.a_hi = (int8_t)aHi;
+    out.c_b = (int8_t)(bHi - aHi);
+    out.c_t = (int8_t)(tHi - aHi);
+    // Note: shifting by _CC_ADDR_WIDTH is UB and causes wrong results -> guard with cap_bounds_uses_value_for_exp!
+    out.a_top = _cc_N(cap_bounds_uses_value_for_exp)(out.E) ? (cursor >> (out.E + _CC_MANTISSA_WIDTH)) : 0;
+    return out;
+}
+
 #if _CC_N(HAS_BASE_TOP_SPECIAL_CASES) != 0
 static inline bool _cc_N(compute_base_top_special_cases)(_cc_bounds_bits bounds, _cc_addr_t* base_out,
                                                          _cc_length_t* top_out, bool* valid);
@@ -419,46 +473,15 @@ static inline bool _cc_N(compute_base_top)(_cc_bounds_bits bounds, _cc_addr_t cu
     if (_cc_N(compute_base_top_special_cases)(bounds, base_out, top_out, &valid))
         return valid;
 #endif
-    cursor = _cc_N(cap_bounds_address)(cursor);
-
-#if _CC_N(USES_V9_CORRECTION_FACTORS) != 0
-    // For the remaining computations we have to clamp E to max_E
-    //  let E = min(maxE, unsigned(c.E)) in
-    uint8_t E = _CC_MIN(_CC_MAX_EXPONENT, bounds.E);
-    /* Extract bits we need to make the top correction and calculate representable limit */
-    // let a3 = truncate(a >> (E + mantissa_width - 3), 3) in
-    // let B3 = truncateLSB(c.B, 3) in
-    // let T3 = truncateLSB(c.T, 3) in
-    unsigned a_mid = (unsigned)_cc_N(truncate64)(cursor >> (E + _CC_MANTISSA_WIDTH - 3), 3);
-    unsigned correction_B = (unsigned)_cc_truncateLSB(_CC_MANTISSA_WIDTH)(bounds.B, 3);
-    unsigned correction_T = (unsigned)_cc_truncateLSB(_CC_MANTISSA_WIDTH)(bounds.T, 3);
-    // let R3 = B3 - 0b001 in /* wraps */
-    unsigned R = (unsigned)_cc_N(truncate64)(correction_B - 1, 3); // B3 == 0 ? 7 : B3 - 1;
-#else
+#if _CC_N(USES_V9_CORRECTION_FACTORS) == 0
     _cc_debug_assert(bounds.E <= _CC_MAX_EXPONENT && "malformed caps should already be handled");
-    uint8_t E = bounds.E;
-    unsigned a_mid = (unsigned)_cc_N(truncate64)(cursor >> E, _CC_MANTISSA_WIDTH);
-    unsigned correction_B = bounds.B;
-    unsigned correction_T = bounds.T;
-    unsigned R = _cc_N(truncate64)((unsigned)bounds.B - (1 << (_CC_MANTISSA_WIDTH - 2)), _CC_MANTISSA_WIDTH);
 #endif
-    /* Do address, base and top lie in the R aligned region above the one containing R? */
-    // let aHi = if a3 <_u R3 then 1 else 0 in
-    // let bHi = if B3 <_u R3 then 1 else 0 in
-    // let tHi = if T3 <_u R3 then 1 else 0 in
-    int aHi = a_mid < R ? 1 : 0;
-    int bHi = correction_B < R ? 1 : 0;
-    int tHi = correction_T < R ? 1 : 0;
-
-    /* Compute region corrections for top and base relative to a */
-    // let correction_base = bHi - aHi in
-    // let correction_top  = tHi - aHi in
-    int correction_base = bHi - aHi;
-    int correction_top = tHi - aHi;
-    // Note: shifting by 64 is UB and causes wrong results -> clamp the shift value!
-    const unsigned a_top_shift = E + _CC_MANTISSA_WIDTH;
-    // let a_top = (a >> (E + mantissa_width)) in
-    _cc_addr_t a_top = a_top_shift >= _CC_ADDR_WIDTH ? 0 : cursor >> a_top_shift;
+    cursor = _cc_N(cap_bounds_address)(cursor);
+    const struct _cc_N(_bounds_geometry) geom = _cc_N(_compute_bounds_geometry)(bounds, cursor);
+    const uint8_t E = geom.E;
+    const int correction_base = geom.c_b;
+    const int correction_top = geom.c_t;
+    const _cc_addr_t a_top = geom.a_top;
 
     // base : CapLenBits = truncate((a_top + correction_base) @ c.B @ zeros(E), cap_len_width);
     _cc_length_t base = (_cc_addr_t)((int64_t)a_top + correction_base);
@@ -504,6 +527,61 @@ static inline bool _cc_N(compute_base_top)(_cc_bounds_bits bounds, _cc_addr_t cu
     *top_out = top;
 
     return true;
+}
+
+struct _cc_N(rep_range) {
+    _cc_addr_t rep_min;
+    _cc_length_t rep_max;
+    _cc_length_t rep_span;
+    uint16_t A;
+    uint16_t R;
+    int8_t c_b;
+    int8_t c_t;
+    uint8_t L_carry;
+    uint8_t L_msb;
+    uint8_t align_bits;
+};
+#define _cc_rep_range struct _cc_N(rep_range)
+
+/// Compute representable-range bounds [rep_min, rep_max) and intermediate decoding geometry.
+static inline _cc_rep_range _cc_N(compute_representable_range)(const _cc_cap_t* cap) {
+    _cc_rep_range out;
+    const _cc_bounds_bits bounds = _cc_N(_extract_bounds_bits_impl)(cap->cr_pesbt, &out.L_carry, &out.L_msb);
+    const _cc_addr_t cursor = _cc_N(cap_bounds_address)(cap->_cr_cursor);
+    const struct _cc_N(_bounds_geometry) geom = _cc_N(_compute_bounds_geometry)(bounds, cursor);
+    out.A = geom.A;
+    out.R = geom.R;
+    out.c_b = geom.c_b;
+    out.c_t = geom.c_t;
+
+    if (!bounds.IE) {
+        out.align_bits = 0;
+    }
+#ifdef CC_IS_MORELLO
+    else if (bounds.E == _CC_N(MAX_ENCODABLE_EXPONENT)) {
+        out.align_bits = 0;
+    }
+#endif
+    else {
+        out.align_bits = (uint8_t)(bounds.E + _CC_EXP_LOW_WIDTH);
+    }
+
+    if (!cap->cr_bounds_valid) {
+        out.rep_min = 0;
+        out.rep_max = 0;
+        out.rep_span = 0;
+    } else if (bounds.E > _CC_MAX_EXPONENT || !_cc_N(cap_bounds_uses_value_for_exp)(geom.E)) {
+        out.rep_min = 0;
+        out.rep_span = _CC_MAX_TOP;
+        out.rep_max = _CC_MAX_TOP;
+    } else {
+        const unsigned top_shift = (unsigned)geom.E + _CC_MANTISSA_WIDTH;
+        const _cc_addr_t r_top = geom.a_hi ? (geom.a_top - 1) : geom.a_top;
+        out.rep_min = (r_top << top_shift) | ((_cc_addr_t)geom.R << geom.E);
+        out.rep_span = (_cc_addr_t)1 << top_shift;
+        out.rep_max = (_cc_length_t)out.rep_min + out.rep_span;
+    }
+    return out;
 }
 
 /// Expand a PESBT+address+tag input to a _cc_cap_t, but don't check that the tagged value is derivable.
@@ -755,10 +833,6 @@ static inline bool _cc_N(_precise_is_representable_new_addr)(const _cc_cap_t* ol
            oldcap->cr_bounds_valid;
 }
 
-static inline bool _cc_N(cap_bounds_uses_value_for_exp)(uint8_t exponent) {
-    return exponent < (sizeof(_cc_addr_t) * 8) - _CC_MANTISSA_WIDTH;
-}
-
 /// Returns whether the capability bounds depend on any of the cursor bits or if they can be fully derived from E/B/T.
 static inline bool _cc_N(cap_bounds_uses_value)(const _cc_cap_t* cap) {
     // This should only be used on decompressed caps, as it relies on the exp field
@@ -843,9 +917,7 @@ static bool _cc_N(_fast_is_representable_new_addr)(const _cc_cap_t* cap, _cc_add
     _cc_saddr_t i_top = (_cc_saddr_t)inc >> i_top_shift;
     _cc_addr_t i_mid = _cc_N(truncate_addr)((_cc_addr_t)inc >> e_shift, _CC_MANTISSA_WIDTH);
     _cc_addr_t a_mid = _cc_N(truncate_addr)((_cc_addr_t)cursor >> e_shift, _CC_MANTISSA_WIDTH);
-    _cc_addr_t B3 = (_cc_addr_t)_cc_truncateLSB(_CC_MANTISSA_WIDTH)(bounds.B, 3);
-    _cc_addr_t R3 = _cc_N(truncate_addr)(B3 - 1, 3);
-    _cc_addr_t R = _cc_N(truncate_addr)(R3 << (_CC_MANTISSA_WIDTH - 3), _CC_MANTISSA_WIDTH);
+    _cc_addr_t R = _cc_N(compute_rep_limit)(bounds.B);
     _cc_addr_t diff = _cc_N(truncate_addr)(R - a_mid, _CC_MANTISSA_WIDTH);
     _cc_addr_t diff1 = _cc_N(truncate_addr)(diff - 1, _CC_MANTISSA_WIDTH);
     // i_top determines: (1) whether the increment is inRange i.e. less than the size of the representable region
