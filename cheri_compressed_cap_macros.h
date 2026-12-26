@@ -123,7 +123,7 @@
 #define _CC_EXTRACT_FIELD(pesbt, name) _cc_N(getbits)((pesbt), _CC_N(FIELD_##name##_START), _CC_N(FIELD_##name##_SIZE))
 #define _CC_DEPOSIT_FIELD(pesbt, value, name)                                                                          \
     __extension__({                                                                                                    \
-        _cc_debug_assert(value <= _CC_N(FIELD_##name##_MAX_VALUE));                                                    \
+        _cc_debug_assert((value) <= _CC_N(FIELD_##name##_MAX_VALUE));                                                  \
         ((pesbt) & ~_CC_N(FIELD_##name##_MASK64)) | _CC_ENCODE_FIELD(value, name);                                     \
     })
 
