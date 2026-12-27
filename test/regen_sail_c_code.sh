@@ -28,12 +28,18 @@ if [ ! -d "$SAIL_RISCV_STD_DIR" ]; then
   echo "Must set SAIL_RISCV_STD_DIR"
   exit 1
 fi
+SAIL_CHERIOT_DIR=${SAIL_CHERIOT_DIR:-${HOME}/cheri/cheriot-sail/}
+if [ ! -d "$SAIL_CHERIOT_DIR" ]; then
+  echo "Must set SAIL_CHERIOT_DIR"
+  exit 1
+fi
 
 sail_pre_srcs="sail-riscv/model/prelude.sail"
 xlen64_srcs="sail-riscv/model/riscv_xlen64.sail sail-riscv/model/riscv_flen_D.sail"
 xlen32_srcs="sail-riscv/model/riscv_xlen32.sail sail-riscv/model/riscv_flen_F.sail"
 sail128_srcs="src/cheri_prelude.sail src/cheri_types.sail src/cheri_prelude_128.sail src/cheri_cap_common.sail"
 sail64_srcs="src/cheri_prelude.sail src/cheri_types.sail src/cheri_prelude_64.sail src/cheri_cap_common.sail"
+cheriot_srcs="src/cheri_prelude.sail src/cheri_types.sail src/cheri_cap_common.sail"
 output_dir=${SCRIPT_DIR}/contrib
 keep_required_functions_v9=(-c_preserve capToBits
 	-c_preserve capToMemBits
@@ -67,6 +73,19 @@ keep_required_functions_std=(-c_preserve bitsToCap
 	-c_preserve getRepresentableLength
 	-c_preserve getRepresentableAlignmentMask)
 
+keep_required_functions_cheriot=(-c_preserve capToBits
+	-c_preserve capBitsToCapability
+	-c_preserve getCapBoundsBits
+	-c_preserve getCapBounds
+	-c_preserve getCapPerms
+	-c_preserve setCapPerms
+	-c_preserve setCapAddr
+	-c_preserve setCapBounds
+	-c_preserve doCSetBounds
+	-c_preserve capToString
+	-c_preserve getRepresentableLength
+	-c_preserve getRepresentableAlignmentMask)
+
 sail_args=(-c -c_no_main -c_prefix sailgen_ -c_specialize -O -Oconstant_fold -verbose=2)
 std_srcs="model/prelude.sail model/riscv_errors.sail model/range_util.sail model/riscv_xlen.sail model/cheri/cheri_prelude.sail model/cheri/cheri_types.sail model/cheri/cheri_prelude_64.sail model/cheri/cheri_prelude_128.sail model/cheri/cheri_prelude_xlen.sail model/cheri/cheri_cap_common.sail"
 cd "$SAIL_RISCV_V9_DIR"
@@ -79,6 +98,8 @@ sail "${sail_args[@]}" --config config/rv32d.json "${keep_required_functions_std
 cd "$SAIL_RISCV_STD_DIR"
 sail "${sail_args[@]}" --config config/rv64d.json "${keep_required_functions_std[@]}" -c_preserve capIsMalformed -c_preserve ap_p_valid_bits -o "$output_dir/sail_compression_128r" $std_srcs "${SCRIPT_DIR}/compression_test_std.sail"
 sail "${sail_args[@]}" --config config/rv32d.json "${keep_required_functions_std[@]}" -c_preserve capIsMalformed -c_preserve ap_p_valid_bits -o "$output_dir/sail_compression_64r" $std_srcs "${SCRIPT_DIR}/compression_test_std.sail"
+cd "$SAIL_CHERIOT_DIR"
+sail "${sail_args[@]}" "${keep_required_functions_cheriot[@]}" -o "$output_dir/sail_compression_64cheriot" $sail_pre_srcs $xlen32_srcs $cheriot_srcs "${SCRIPT_DIR}/compression_test_cheriot.sail"
 cd "$output_dir"
 
 for i in sail.h sail.c sail_failure.c sail_failure.h elf.h rts.h; do

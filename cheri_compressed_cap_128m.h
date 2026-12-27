@@ -181,6 +181,8 @@ enum _CC_N(OTypes) {
 #define CC128M_USES_V9_CORRECTION_FACTORS 1
 #define CC128M_USES_LEN_MSB 0
 #define CC128M_HAS_EXECUTION_MODE 0
+#define CC128M_HAS_SINGLE_ROOT_CAP 1
+#define CC128M_HAS_CUSTOM_OTYPE 0
 
 #include "cheri_compressed_cap_common.h"
 

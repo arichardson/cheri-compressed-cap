@@ -224,6 +224,7 @@ TEST_CASE("pesbt_is_correct ignores cr_extra", "") {
     CHECK(_cc_N(pesbt_is_correct)(&null_cap));
 }
 
+#if _CC_N(HAS_SINGLE_ROOT_CAP)
 TEST_CASE("common permissions for almighty", "[perms]") {
     TestAPICC::cap_t max_cap = TestAPICC::make_max_perms_cap(0, 0, _CC_MAX_TOP);
     CHECK(max_cap.all_permissions() > 1);
@@ -299,6 +300,7 @@ TEST_CASE("test old permissions API", "[perms]") {
     CHECK(_cc_N(get_perms)(&null_cap) == 0);
     CHECK(_cc_N(get_uperms)(&null_cap) == 0);
 }
+#endif
 
 #if _CC_N(HAS_EXECUTION_MODE)
 TEST_CASE("test mode API", "[perms]") {

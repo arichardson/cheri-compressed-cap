@@ -49,6 +49,10 @@ enum {
     // "all-ones" exponent (a value larger than the maximum exponent). Therefore NULL and reset have different EBT.
     _CC_N(NULL_EXP) = _CC_N(MAX_ENCODABLE_EXPONENT),
     _CC_N(NULL_T) = 0,
+#elif defined(CC_IS_CHERIOT)
+    // CHERIoT NULL has zero exponent, base, and top (length = 0).
+    _CC_N(NULL_EXP) = 0,
+    _CC_N(NULL_T) = 0,
 #else
     // NULL uses identical bounds encoding to the reset capability.
     _CC_N(NULL_EXP) = _CC_N(RESET_EXP),
@@ -130,6 +134,7 @@ typedef struct _cc_N(cap) _cc_N(cap_t);
 static inline uint8_t _cc_N(get_flags)(const _cc_cap_t* cap);
 #endif
 static inline uint32_t _cc_N(get_otype)(const _cc_cap_t* cap);
+static inline void _cc_N(update_otype)(_cc_cap_t* cap, _cc_addr_t value);
 static inline uint32_t _cc_N(get_level)(const _cc_cap_t* cap);
 static inline _cc_addr_t _cc_N(get_perms)(const _cc_cap_t* cap);
 static inline _cc_addr_t _cc_N(get_reserved)(const _cc_cap_t* cap);
@@ -299,7 +304,9 @@ struct _cc_N(bounds_bits) {
     static inline void _cc_N(update_##FN)(_cc_cap_t * cap, _cc_addr_t value) {                                         \
         cap->cr_pesbt = _cc_N(cap_pesbt_deposit_##FN)(cap->cr_pesbt, value);                                           \
     }
+#if !_CC_N(HAS_CUSTOM_OTYPE)
 _CC_DEFINE_PESBT_EXTRACT_DEPOSIT_WRAPPERS(OTYPE, otype, uint32_t)
+#endif
 
 static inline bool _cc_N(is_cap_sealed)(const _cc_cap_t* cp) { return _cc_N(get_otype)(cp) != _CC_N(OTYPE_UNSEALED); }
 
@@ -340,10 +347,18 @@ _CC_DEPRECATED("Use set_permissions") static inline void _cc_N(update_uperms)(_c
 
 /// Extract the bits used for bounds and infer the top two bits of T
 static inline _cc_bounds_bits _cc_N(extract_bounds_bits)(_cc_addr_t pesbt) {
+    _cc_bounds_bits result;
+#ifdef CC_IS_CHERIOT
+    // CHERIoT always uses an explicit exponent (IE = true) and full B/T fields.
+    result.IE = true;
+    result.E = (uint8_t)_CC_N(EXTRACT_EXPONENT)(pesbt);
+    result.B = (uint16_t)_CC_EXTRACT_FIELD(pesbt, EXP_NONZERO_BOTTOM);
+    result.T = (uint16_t)_CC_EXTRACT_FIELD(pesbt, EXP_NONZERO_TOP);
+    return result;
+#else
     uint32_t BWidth = _CC_MANTISSA_WIDTH;
     uint32_t BMask = (1u << BWidth) - 1;
     uint32_t TMask = BMask >> 2;
-    _cc_bounds_bits result;
     _CC_STATIC_ASSERT(sizeof(result.B) * __CHAR_BIT__ >= _CC_MANTISSA_WIDTH, "B field too small");
     _CC_STATIC_ASSERT(sizeof(result.T) * __CHAR_BIT__ >= _CC_MANTISSA_WIDTH, "T field too small");
     _CC_STATIC_ASSERT(sizeof(result.E) * __CHAR_BIT__ >=
@@ -380,6 +395,7 @@ static inline _cc_bounds_bits _cc_N(extract_bounds_bits)(_cc_addr_t pesbt) {
     uint8_t T_infer = (BTop2 + L_carry + L_msb) & 0x3;
     result.T |= ((uint16_t)T_infer) << (BWidth - 2);
     return result;
+#endif
 }
 
 // Certain bit patterns can result in invalid bounds bits. These values must never be tagged!
@@ -440,7 +456,12 @@ static inline bool _cc_N(compute_base_top)(_cc_bounds_bits bounds, _cc_addr_t cu
     unsigned a_mid = (unsigned)_cc_N(truncate64)(cursor >> E, _CC_MANTISSA_WIDTH);
     unsigned correction_B = bounds.B;
     unsigned correction_T = bounds.T;
+#ifdef CC_IS_CHERIOT
+    // CHERIoT has no representable headroom below B (R = B).
+    unsigned R = bounds.B;
+#else
     unsigned R = _cc_N(truncate64)((unsigned)bounds.B - (1 << (_CC_MANTISSA_WIDTH - 2)), _CC_MANTISSA_WIDTH);
+#endif
 #endif
     /* Do address, base and top lie in the R aligned region above the one containing R? */
     // let aHi = if a3 <_u R3 then 1 else 0 in
@@ -475,6 +496,7 @@ static inline bool _cc_N(compute_base_top)(_cc_bounds_bits bounds, _cc_addr_t cu
     top &= ((_cc_length_t)1 << _CC_LEN_WIDTH) - 1;
     _cc_debug_assert((_cc_addr_t)(top >> _CC_ADDR_WIDTH) <= 1); // max 65 bits
 
+#ifndef CC_IS_CHERIOT
     /* If the base and top are more than an address space away from each other,
        invert the MSB of top.  This corrects for errors that happen when the
        representable space wraps the address space. */
@@ -500,6 +522,7 @@ static inline bool _cc_N(compute_base_top)(_cc_bounds_bits bounds, _cc_addr_t cu
     } else {
         // _cc_debug_assert(!tagged && "Should not create invalid tagged capabilities");
     }
+#endif
     *base_out = (_cc_addr_t)base; // strip the (invalid) top bit
     *top_out = top;
 
@@ -599,8 +622,19 @@ static inline bool _cc_N(is_representable_cap_exact)(const _cc_cap_t* cap) {
     return decompressed_cap.cr_base == cap->cr_base && decompressed_cap._cr_top == cap->_cr_top;
 }
 
+#ifdef _CC_CUSTOM_COMPUTE_EBT
+static inline uint32_t _cc_N(compute_ebt)(_cc_addr_t req_base, _cc_length_t req_top, _cc_addr_t* alignment_mask,
+                                          bool* exact);
+#else
 static inline uint32_t _cc_N(compute_ebt)(_cc_addr_t req_base, _cc_length_t req_top, _cc_addr_t* alignment_mask,
                                           bool* exact) {
+#if _CC_N(USES_LEN_MSB) != 0
+    _CC_STATIC_ASSERT(_CC_EXP_LOW_WIDTH == 2, "expected 2 bits to be used by");
+    _CC_STATIC_ASSERT(_CC_EXP_HIGH_WIDTH == 2, "expected 2 bits to be used by");
+#else
+    _CC_STATIC_ASSERT(_CC_EXP_LOW_WIDTH == 3, "expected 3 bits to be used by");
+    _CC_STATIC_ASSERT(_CC_EXP_HIGH_WIDTH == 3, "expected 3 bits to be used by");
+#endif
 #ifdef CC_IS_MORELLO
     if (req_base == 0 && req_top == _CC_N(MAX_TOP)) {
         *exact = true;
@@ -744,6 +778,7 @@ static inline uint32_t _cc_N(compute_ebt)(_cc_addr_t req_base, _cc_length_t req_
     return expBits | _CC_N(ENCODE_IE)(true) | _CC_ENCODE_FIELD(top_ie, EXP_NONZERO_TOP) |
            _CC_ENCODE_FIELD(bot_ie, EXP_NONZERO_BOTTOM);
 }
+#endif
 
 static inline bool _cc_N(_precise_is_representable_new_addr)(const _cc_cap_t* oldcap, _cc_addr_t new_cursor) {
     // If the decoded bounds are the same with an updated cursor then the capability is representable.
@@ -887,13 +922,6 @@ static inline bool _cc_N(setbounds_impl)(_cc_cap_t* cap, _cc_length_t req_len, _
     if (req_base < cap->cr_base || req_top > cap->_cr_top) {
         cap->cr_tag = 0;
     }
-#if _CC_N(USES_LEN_MSB) != 0
-    _CC_STATIC_ASSERT(_CC_EXP_LOW_WIDTH == 2, "expected 2 bits to be used by");
-    _CC_STATIC_ASSERT(_CC_EXP_HIGH_WIDTH == 2, "expected 2 bits to be used by");
-#else
-    _CC_STATIC_ASSERT(_CC_EXP_LOW_WIDTH == 3, "expected 3 bits to be used by");
-    _CC_STATIC_ASSERT(_CC_EXP_HIGH_WIDTH == 3, "expected 3 bits to be used by");
-#endif
     /*
      * With compressed capabilities we may need to increase the range of
      * memory addresses to be wider than requested so it is
@@ -1053,16 +1081,8 @@ static inline _cc_addr_t _cc_N(get_alignment_mask)(_cc_addr_t req_length) {
 
 static inline _cc_cap_t _cc_N(make_null_derived_cap_ext)(_cc_addr_t addr, _cc_maybe_unused uint8_t lvbits) {
     _cc_cap_t creg;
-    memset(&creg, 0, sizeof(creg));
-    creg._cr_cursor = addr;
-    creg._cr_top = _CC_N(MAX_TOP);
-    creg.cr_pesbt = _CC_N(NULL_PESBT);
-    creg.cr_bounds_valid = 1;
-    creg.cr_exp = _CC_N(NULL_EXP);
+    _cc_N(unsafe_decompress_raw)(_CC_N(NULL_PESBT), addr, false, lvbits, &creg);
     _cc_debug_assert(_cc_N(is_representable_cap_exact)(&creg));
-#if _CC_N(MANDATORY_LEVEL_BITS) != _CC_N(MAX_LEVEL_BITS)
-    creg.cr_lvbits = lvbits;
-#endif
     return creg;
 }
 

@@ -290,7 +290,12 @@ TEST_CASE("Setbounds length overflow", "[fuzz]") {
 
 TEST_CASE("Setbounds base reduction", "[fuzz]") {
     // Calling setbounds that reduces the base should detag and not assert
+#ifdef TEST_CC_IS_CHERIOT
+    // CHERIoT has R = B, so cursor < base is only representable at E = 24.
+    TestAPICC::cap_t cap = TestAPICC::make_max_perms_cap(/*base=*/0x01000000, /*cursor=*/0, /*top=*/0x02000000);
+#else
     TestAPICC::cap_t cap = TestAPICC::make_max_perms_cap(/*base=*/8, /*cursor=*/2, /*top=*/11);
+#endif
     TestAPICC::addr_t req_len = 1;
 #ifndef NDEBUG
     // Overflowing cursor+base should be rejected.
@@ -302,8 +307,8 @@ TEST_CASE("Setbounds base reduction", "[fuzz]") {
     TestAPICC::cap_t result = do_csetbounds<TestAPICC>(cap, &was_exact, req_len);
     CHECK(!result.cr_tag);
     CHECK(was_exact);
-    CHECK(result.base() == 2);
-    CHECK(result.address() == 2);
+    CHECK(result.base() == cap.address());
+    CHECK(result.address() == cap.address());
     CHECK(result.top() == result.base() + req_len);
 }
 
@@ -313,6 +318,7 @@ TEST_CASE("Setbounds top greater max", "[fuzz]") {
     TestAPICC::cap_t cap = TestAPICC::make_null_derived_cap(_CC_MAX_ADDR);
     bool exact_input = false;
     // Increase top beyond end of addres space
+    cap.cr_base = 0;
     cap._cr_top = _CC_MAX_TOP | (_CC_MAX_TOP >> 1);
     _cc_N(update_ebt)(&cap, _cc_N(compute_ebt)(cap.cr_base, cap._cr_top, nullptr, &exact_input));
     REQUIRE(exact_input);

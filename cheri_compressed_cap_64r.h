@@ -165,6 +165,8 @@ enum _CC_N(OTypes) {
 #define CC64R_USES_V9_CORRECTION_FACTORS 0
 #define CC64R_USES_LEN_MSB 1
 #define CC64R_HAS_EXECUTION_MODE 1
+#define CC64R_HAS_SINGLE_ROOT_CAP 1
+#define CC64R_HAS_CUSTOM_OTYPE 0
 
 #include "cheri_compressed_cap_common.h"
 #include "cheri_compressed_cap_riscv_common.h"
