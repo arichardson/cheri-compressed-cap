@@ -185,8 +185,13 @@ _cc_addr_t _cc_sail(legalize_arch_perms)(_cc_addr_t perms) {
         .zW = (perms & _CC_N(PERM_WRITE)) != 0,
         .zC = (perms & _CC_N(PERM_CAPABILITY)) != 0,
         .zLM = (perms & _CC_N(PERM_LOAD_MUTABLE)) != 0,
+#ifdef SAIL_WRAPPER_CC_IS_RVY093
         .zEL = (perms & _CC_N(PERM_ELEVATE_LEVEL)) != 0,
         .zSL = (perms & _CC_N(PERM_STORE_LEVEL)) != 0,
+#else
+        .zLG = (perms & _CC_N(PERM_LOAD_GLOBAL)) != 0,
+        .zSL = (perms & _CC_N(PERM_STORE_LOCAL)) != 0,
+#endif
         .zX = (perms & _CC_N(PERM_EXECUTE)) != 0,
         .zASR = (perms & _CC_N(PERM_ACCESS_SYS_REGS)) != 0,
     };
@@ -200,10 +205,17 @@ _cc_addr_t _cc_sail(legalize_arch_perms)(_cc_addr_t perms) {
         result |= _CC_N(PERM_CAPABILITY);
     if (legalized.zLM)
         result |= _CC_N(PERM_LOAD_MUTABLE);
+#ifdef SAIL_WRAPPER_CC_IS_RVY093
     if (legalized.zEL)
         result |= _CC_N(PERM_ELEVATE_LEVEL);
     if (legalized.zSL)
         result |= _CC_N(PERM_STORE_LEVEL);
+#else
+    if (legalized.zLG)
+        result |= _CC_N(PERM_LOAD_GLOBAL);
+    if (legalized.zSL)
+        result |= _CC_N(PERM_STORE_LOCAL);
+#endif
     if (legalized.zX)
         result |= _CC_N(PERM_EXECUTE);
     if (legalized.zASR)

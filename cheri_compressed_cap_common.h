@@ -383,9 +383,9 @@ _CC_DEPRECATED("Use set_permissions") static inline void _cc_N(update_uperms)(_c
 
 static inline _cc_bounds_bits _cc_N(_extract_bounds_bits_impl)(_cc_addr_t pesbt, uint8_t* l_carry_out,
                                                                uint8_t* l_msb_out) {
+    _cc_bounds_bits result;
 #ifdef CC_IS_CHERIOT
     // CHERIoT always uses an explicit exponent (IE = true) and full B/T fields.
-    _cc_bounds_bits result;
     result.IE = true;
     result.E = (uint8_t)_CC_N(EXTRACT_EXPONENT)(pesbt);
     result.B = (uint16_t)_CC_EXTRACT_FIELD(pesbt, EXP_NONZERO_BOTTOM);
