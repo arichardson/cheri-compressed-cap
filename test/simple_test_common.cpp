@@ -57,7 +57,7 @@ TEST_CASE("Zeroes decode to NULL cap", "[nullcap]") {
     CHECK_FIELD(result, offset, 0);
     CHECK_FIELD(result, software_permissions, 0);
     CHECK_FIELD(result, permissions, 0);
-#ifndef TEST_CC_IS_MORELLO
+#if _CC_N(HAS_EXECUTION_MODE)
     CHECK_FIELD(result, execution_mode, 0);
 #endif
     CHECK_FIELD(result, reserved_bits, 0);
@@ -238,7 +238,7 @@ TEST_CASE("set zero and almighty permissions", "[perms]") {
     CHECK(max_cap.all_permissions() > 1);
     CHECK((max_cap.all_permissions() & _CC_N(PERM_SW_ALL)) == _CC_N(PERM_SW_ALL));
     CHECK((max_cap.all_permissions() & _CC_N(PERMS_MASK)) == _CC_N(PERMS_MASK));
-#ifndef TEST_CC_IS_MORELLO
+#if _CC_N(HAS_EXECUTION_MODE)
     // Clearing permission may also modify mode bit, preemptively set cap mode
     CHECK(_cc_N(set_execution_mode)(&max_cap, _CC_N(MODE_CAP)) == true);
 #endif
@@ -300,7 +300,7 @@ TEST_CASE("test old permissions API", "[perms]") {
     CHECK(_cc_N(get_uperms)(&null_cap) == 0);
 }
 
-#ifndef TEST_CC_IS_MORELLO
+#if _CC_N(HAS_EXECUTION_MODE)
 TEST_CASE("test mode API", "[perms]") {
     constexpr bool is_isa_v9 = _CC_N(USES_V9_CORRECTION_FACTORS);
     const TestAPICC::cap_t max_cap = TestAPICC::make_max_perms_cap(0, 0, _CC_MAX_TOP);

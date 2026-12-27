@@ -82,7 +82,7 @@ template <typename Cap> static void dump_cap_fields(const Cap& result) {
     printf("Sealed:      %d\n", result.is_sealed() ? 1 : 0);
     auto otype = result.type();
     printf("OType:       0x%" PRIx32 "%s\n", otype, otype_suffix(otype));
-    if constexpr (!std::is_same<Cap, cc128m_cap_t>::value) {
+    if constexpr (CCAPI::has_execution_mode) {
         printf("Mode:        0x%" PRIx8 "\n", (uint8_t)result.execution_mode());
     }
     printf("Reserved:    0x%" PRIx64 "\n", (uint64_t)result.reserved_bits());

@@ -138,6 +138,7 @@ enum _CC_N(OTypes) {
 #define CC64_HAS_BASE_TOP_SPECIAL_CASES 0
 #define CC64_USES_V9_CORRECTION_FACTORS 1
 #define CC64_USES_LEN_MSB 0
+#define CC64_HAS_EXECUTION_MODE 1
 
 #include "cheri_compressed_cap_common.h"
 #include "cheri_compressed_cap_v9_common.h"

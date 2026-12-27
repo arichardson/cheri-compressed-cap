@@ -141,7 +141,7 @@ static inline bool _cc_N(has_permissions)(const _cc_cap_t* cap, _cc_addr_t permi
     return (_cc_N(get_all_permissions)(cap) & permissions) == permissions;
 }
 static inline bool _cc_N(set_permissions)(_cc_cap_t* cap, _cc_addr_t permissions);
-#ifndef CC_IS_MORELLO
+#if _CC_N(HAS_EXECUTION_MODE)
 static inline _cc_mode _cc_N(get_execution_mode)(const _cc_cap_t* cap);
 static inline bool _cc_N(set_execution_mode)(_cc_cap_t* cap, _cc_mode new_mode);
 #endif
@@ -189,7 +189,7 @@ struct _cc_N(cap) {
     inline uint32_t level() const { return _cc_N(get_level)(this); }
     inline bool is_sealed() const { return type() != _CC_N(OTYPE_UNSEALED); }
     inline _cc_addr_t reserved_bits() const { return _cc_N(get_reserved)(this); }
-#ifndef CC_IS_MORELLO
+#if _CC_N(HAS_EXECUTION_MODE)
     inline _cc_mode execution_mode() const { return _cc_N(get_execution_mode)(this); }
 #endif
 #ifdef CC_IS_V9
@@ -1016,7 +1016,7 @@ static inline _cc_cap_t _cc_N(_make_max_perms_cap_common)(_cc_addr_t base, _cc_a
     return creg;
 }
 
-#ifndef CC_IS_MORELLO
+#if _CC_N(HAS_EXECUTION_MODE)
 // For risc-v cheri formats, the value of M depends on Zcherihybrid support.
 // The CL field and SL, EL perms depend on lvbits (number of Zcherilevels or 0 if unsupported)
 static inline _cc_cap_t _cc_N(make_max_perms_cap_ext)(_cc_addr_t base, _cc_addr_t cursor, _cc_length_t top,
@@ -1112,7 +1112,8 @@ public:
     static inline cap_t make_max_perms_cap(addr_t base, addr_t cursor, length_t top) {
         return _cc_N(make_max_perms_cap)(base, cursor, top);
     }
-#ifndef CC_IS_MORELLO
+    static constexpr bool has_execution_mode = _CC_N(HAS_EXECUTION_MODE);
+#if _CC_N(HAS_EXECUTION_MODE)
     static inline constexpr _cc_mode MODE_INT = _CC_N(MODE_INT);
     static inline constexpr _cc_mode MODE_CAP = _CC_N(MODE_CAP);
     static inline cap_t make_max_perms_cap(addr_t base, addr_t cursor, length_t top, _cc_mode mode,

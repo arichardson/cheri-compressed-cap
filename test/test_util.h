@@ -60,7 +60,7 @@ template <class Cap> static void dump_cap_fields(FILE* f, const Cap& result) {
             result.permissions(), result.software_permissions());
 #ifdef TEST_CC_IS_CHERI256
     fprintf(f, "Flags:       %d  ", (int)result.flags());
-#elif !defined(TEST_CC_IS_MORELLO)
+#elif _CC_N(HAS_EXECUTION_MODE)
     fprintf(f, "Mode:        %d  ", (int)result.execution_mode());
 #endif
     fprintf(f, "Reserved: %d  Sealed: %d  OType: %#" PRIx32 "%s", (int)result.reserved_bits(), (int)result.is_sealed(),
